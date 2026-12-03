@@ -1,9 +1,12 @@
-// Storage for the iPhone app: keeps the catalog in your Dropbox (VINDEX folder), works offline and syncs when it can.
+// Storage for the iPhone app: keeps the catalog in your Dropbox, works offline and syncs when it can.
+// With an "App folder" Dropbox app (recommended) every path below is inside Dropbox/Apps/<your app>, and the app
+// cannot see anything else in your Dropbox. An older "Full Dropbox" app uses the VINDEX folder instead.
 (function () {
   const CFG_KEY = 'vx-dbx', DATA_KEY = 'vx-dbx-data', OPS_KEY = 'vx-dbx-ops';
   const BASE = Object.assign({ api: 'https://api.dropboxapi.com', content: 'https://content.dropboxapi.com', www: 'https://www.dropbox.com' }, read('vx-dbx-base') || {});
-  const FOLDER = (read(CFG_KEY) || {}).folder || '/VINDEX';
-  const CSV_PATH = FOLDER + '/wines.csv';
+  let FOLDER = '', CSV_PATH = '/wines.csv';
+  const setFolder = f => { FOLDER = f; CSV_PATH = f + '/wines.csv'; };
+  const place = () => FOLDER ? 'Dropbox' + FOLDER : 'Dropbox › Apps › your VINDEX app';
   const REDIRECT = location.origin + location.pathname;
 
   function read(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
@@ -130,6 +133,7 @@
     syncing = (async () => {
       for (let attempt = 0; attempt < 4; attempt++) {
         await loadLocal();
+        await findCatalog();
         const snap = ops();
         const remote = await download(CSV_PATH);
         if (remote && remote.body.trim() && !hasIdColumn(remote.body)) throw new Error('wines.csv in Dropbox looks damaged, so nothing was overwritten. Restore a backup from the Mac.');
@@ -154,6 +158,14 @@
       throw new Error('Dropbox kept changing while saving; try again.');
     })();
     try { return await syncing; } finally { syncing = null; }
+  }
+  // Where the catalog is: the app folder's top level, or VINDEX for a Full Dropbox app. Checked until found.
+  async function findCatalog() {
+    if (cfg().folder != null) return;
+    const at = async p => { try { await rpc('files/get_metadata', { path: p }); return true; } catch (e) { if (e.status === 409) return false; throw e; } };
+    if (await at('/wines.csv')) { setCfg({ folder: '' }); setFolder(''); }
+    else if (await at('/VINDEX/wines.csv')) { setCfg({ folder: '/VINDEX' }); setFolder('/VINDEX'); }
+    else setFolder('');
   }
   function cachedRows() { const d = MEM.data; return applyOps(d ? VXCSV.parse(d.csv) : [], ops()); }
   async function queue(fn) { await loadLocal(); const o = ops(); fn(o); await setOps(o); }
@@ -209,7 +221,7 @@
     box.className = 'setup';
     box.innerHTML = '<div class="setup-in"><div class="wordmark" style="font-size:30px"><b>VIN</b><span>DEX</span></div>' +
       '<h1>Connect your Dropbox</h1>' +
-      '<p>Your catalog lives in the VINDEX folder in your Dropbox, the same one the Mac app uses. Connect once and it stays signed in on this phone.</p>' +
+      '<p>Your catalog lives in your VINDEX app’s folder in Dropbox (Apps › your app), the same one the Mac app uses. VINDEX can’t see anything else in your Dropbox. Connect once and it stays signed in on this phone.</p>' +
       (message ? '<p class="setup-err">' + esc(message) + '</p>' : '') +
       '<label for="vxKey">Dropbox app key</label><input id="vxKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(c.appKey || '') + '" placeholder="From your Dropbox app’s Settings tab">' +
       '<button class="primary" id="vxGo">Connect Dropbox</button>' +
@@ -235,11 +247,19 @@
       }
       if (!cfg().refresh) { setupScreen(); return new Promise(() => {}); }
       await loadLocal();
+      const c = cfg();
+      if (c.folder != null) setFolder(c.folder);
+      else if (MEM.data) setCfg({ folder: '/VINDEX' }), setFolder('/VINDEX');   // set up by an earlier version
     },
     async load() {
-      try { const s = await sync(); return { rows: s.rows, place: 'Dropbox' + FOLDER, version: s.rev }; }
+      try {
+        const s = await sync();
+        const r = { rows: s.rows, place: place(), version: s.rev };
+        if (!s.rev && !s.rows.length) r.notice = 'Connected to Dropbox, but your catalog isn’t in this app’s folder yet. On your Mac, choose File › Change Catalog Folder… and pick Dropbox › Apps › your VINDEX app. It will show up here by itself.';
+        return r;
+      }
       catch (e) {
-        if (e instanceof Offline || !navigator.onLine) return { rows: cachedRows(), place: 'Dropbox' + FOLDER, version: (MEM.data || {}).rev, offline: true };
+        if (e instanceof Offline || !navigator.onLine) return { rows: cachedRows(), place: place(), version: (MEM.data || {}).rev, offline: true };
         throw e;
       }
     },
@@ -266,12 +286,12 @@
     },
     async listBackups() {
       let j;
-      try { j = await rpc('files/list_folder', { path: FOLDER + '/backups' }); } catch (e) { if (e.status === 409) return { backups: [], where: 'Dropbox' + FOLDER + '/backups' }; throw e; }
+      try { j = await rpc('files/list_folder', { path: FOLDER + '/backups' }); } catch (e) { if (e.status === 409) return { backups: [], where: place() + ' › backups' }; throw e; }
       const backups = j.entries.filter(e => /^wines-\d{8}-\d{6}\.csv$/.test(e.name)).map(e => {
         const m = e.name.match(/(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})/);
         return { name: e.name, at: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime(), wines: null };
       }).sort((a, b) => b.at - a.at);
-      return { backups, where: 'Dropbox' + FOLDER + '/backups' };
+      return { backups, where: place() + ' › backups' };
     },
     async restore(name) {
       await this.backupNow(false).catch(() => {});

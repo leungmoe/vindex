@@ -78,6 +78,7 @@
       S.dataDir = j.place || ''; S.version = j.version;
       setRows(j.rows);
       setSave(j.offline ? 'pending' : 'saved', 0);
+      if (j.notice) toast(j.notice, null, null, 20000);
     } catch (e) {
       setSave('error');
       toast(ST.kind === 'local' ? 'Could not reach VINDEX. Try quitting and reopening it.' : 'Could not reach Dropbox: ' + e.message);
@@ -101,7 +102,7 @@
     checking = true;
     try {
       const v = await ST.version();
-      if (v && S.version && v !== S.version) {
+      if (v && (S.version ? v !== S.version : !S.wines.length)) {   // changed elsewhere, or the catalog just appeared
         const j = await ST.load();
         if (dirty.size) return;
         S.version = j.version;
