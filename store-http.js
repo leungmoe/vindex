@@ -5,6 +5,13 @@
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
     if (!r.ok) throw new Error('HTTP ' + r.status); return r.json();
   }
+  async function sheetCall(action, blob, name) {
+    const b = new Uint8Array(await blob.arrayBuffer()); let bin = '';
+    for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+    const r = await fetch('/api/sheet', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, name, data: btoa(bin) }) });
+    if (r.status === 404) return null;
+    const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+  }
   window.VXStore = {
     kind: 'local',
     needsSetup: () => false,
@@ -23,6 +30,18 @@
       if (r.status === 404) { window.open('print.html?style=index&range=' + (range || 0) + '&print=1', '_blank'); return { opened: true }; }
       const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
     },
+    // Info sheet: the Mac app saves with a Save dialog and copies to the clipboard natively. In the browser version
+    // these answer null, and the app falls back to a download or the web clipboard.
+    async saveSheet(blob, name) { return sheetCall('save', blob, name); },
+    async copySheet(blob) { const r = await sheetCall('copy', blob, ''); return r && r.copied; },
+    // Read a retailer page into a clip (the Mac app reads it; the browser version can't, and answers null).
+    async clip(url) {
+      const r = await fetch('/api/clip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+      if (r.status === 404) return null;
+      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+    },
+    async inbox() { const r = await fetch('/api/inbox'); if (!r.ok) return []; return (await r.json()).clips || []; },
+    async inboxDone(id) { await fetch('/api/inbox/done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); },
     async fetchImage(url) {
       const j = await postJSON('/api/fetch-image', { url });
       const bin = atob(j.data), u = new Uint8Array(bin.length);

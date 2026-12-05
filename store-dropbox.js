@@ -59,17 +59,26 @@
   class Offline extends Error {}
 
   // ---------- auth ----------
+  // Sign-in. On iPhone a home-screen app may hand the Dropbox page to a separate browser sheet, and Dropbox's
+  // reply then lands there, where this app's storage can't be seen. So the secret half of the sign-in (the PKCE
+  // verifier) stays in the app's own storage, and if the reply lands in the sheet, the sheet shows a one-time code
+  // to paste back into the app. The verifier never leaves the app, so that code is useless to anyone else.
+  const PKCE_KEY = 'vx-dbx-pkce';
   async function startAuth(appKey) {
     const rnd = new Uint8Array(48); crypto.getRandomValues(rnd);
-    const verifier = b64url(rnd);
+    const st = new Uint8Array(12); crypto.getRandomValues(st);
+    const verifier = b64url(rnd), state = b64url(st);
     const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
-    sessionStorage.setItem('vx-pkce', verifier);
+    write(PKCE_KEY, { verifier, state, at: Date.now() });
     setCfg({ appKey });
-    location.href = BASE.www + '/oauth2/authorize?' + new URLSearchParams({
+    const url = BASE.www + '/oauth2/authorize?' + new URLSearchParams({
       client_id: appKey, response_type: 'code', code_challenge: challenge, code_challenge_method: 'S256',
-      token_access_type: 'offline', redirect_uri: REDIRECT
+      token_access_type: 'offline', redirect_uri: REDIRECT, state
     });
+    setupScreen();   // shows the paste-code box, for when Dropbox opens in a sheet and the app stays behind it
+    setTimeout(() => { location.href = url; }, 50);
   }
+  const pending = () => { const p = read(PKCE_KEY); return p && Date.now() - p.at < 30 * 60000 ? p : null; };
   async function tokenCall(params) {
     const r = await fetch(BASE.api + '/oauth2/token', { method: 'POST', body: new URLSearchParams(params) });
     if (!r.ok) throw new Error('Dropbox sign-in failed (' + r.status + '): ' + (await r.text()).slice(0, 200));
@@ -77,9 +86,12 @@
   }
   async function finishAuth(code) {
     const c = cfg();
-    const j = await tokenCall({ code, grant_type: 'authorization_code', code_verifier: sessionStorage.getItem('vx-pkce') || '', client_id: c.appKey, redirect_uri: REDIRECT });
+    const p = pending();
+    if (!p || !c.appKey) throw new Error('That sign-in has expired. Tap Connect Dropbox to start again.');
+    const j = await tokenCall({ code, grant_type: 'authorization_code', code_verifier: p.verifier, client_id: c.appKey, redirect_uri: REDIRECT });
+    if (!j.refresh_token) throw new Error('Dropbox didn’t give a lasting sign-in. Tap Connect Dropbox to try again.');
     setCfg({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + (j.expires_in || 14400) * 1000 - 60000 });
-    sessionStorage.removeItem('vx-pkce');
+    localStorage.removeItem(PKCE_KEY);
   }
   async function token(force) {
     const c = cfg();
@@ -183,6 +195,30 @@
     if (drop.length) await rpc('files/delete_batch', { entries: drop });
   }
 
+  // ---------- clips from the "Send to VINDEX" Shortcut (inbox folder) ----------
+  async function inbox() {
+    let j; try { j = await rpc('files/list_folder', { path: FOLDER + '/inbox' }); } catch (e) { return []; }
+    const files = j.entries.filter(e => e['.tag'] === 'file' && /\.json$/i.test(e.name)).map(e => e.name).sort();
+    const out = [];
+    for (const n of files) {
+      try {
+        const d = await download(FOLDER + '/inbox/' + n); if (!d) continue;
+        const c = JSON.parse(d.body), url = String(c.url || c.URL || '').trim(); let site = '';
+        try { site = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
+        const paragraphs = String(c.body || c.text || c.Body || '').replace(/\r\n?/g, '\n').split(/\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x.length > 2).slice(0, 40);
+        const images = [];
+        if (c.image && /^[\w.\- ]{1,120}$/.test(String(c.image))) { const im = await download(FOLDER + '/inbox/' + c.image, true); if (im) images.push(URL.createObjectURL(im.body)); }
+        out.push({ id: n, url, site, title: String(c.title || c.Title || '').trim(), paragraphs, images, image: c.image || '', fromPhone: true });
+      } catch (e) {}
+    }
+    return out;
+  }
+  async function inboxDone(id) {
+    const entries = [{ path: FOLDER + '/inbox/' + id }];
+    try { const d = await download(FOLDER + '/inbox/' + id); const c = d && JSON.parse(d.body); if (c && c.image) entries.push({ path: FOLDER + '/inbox/' + c.image }); } catch (e) {}
+    await rpc('files/delete_batch', { entries });
+  }
+
   // ---------- images ----------
   // Label photos: kept on the phone after the first download. At most 4 download at once, so a first
   // launch with hundreds of covers doesn't trip Dropbox's rate limit; a rate-limited one waits and retries.
@@ -215,8 +251,22 @@
   async function dataURLtoBlob(u) { return (await fetch(u)).blob(); }
 
   // ---------- setup screen ----------
+  // Shown when Dropbox's reply lands outside the app (the sheet): hand the code back by copy and paste.
+  function codeScreen(code) {
+    const box = document.createElement('div');
+    box.className = 'setup';
+    box.innerHTML = '<div class="setup-in"><div class="wordmark" style="font-size:30px"><b>VIN</b><span>DEX</span></div>' +
+      '<h1>One more step</h1><p>Copy this code, close this page, and paste it into VINDEX on your home screen.</p>' +
+      '<code class="setup-code">' + esc(code) + '</code><button class="primary" id="vxCopy">Copy code</button></div>';
+    document.body.appendChild(box);
+    box.querySelector('#vxCopy').onclick = async e => {
+      try { await navigator.clipboard.writeText(code); e.target.textContent = 'Copied. Now switch back to VINDEX.'; }
+      catch (err) { const r = document.createRange(); r.selectNodeContents(box.querySelector('.setup-code')); getSelection().removeAllRanges(); getSelection().addRange(r); }
+    };
+  }
   function setupScreen(message) {
-    const c = cfg();
+    const c = cfg(), wait = pending();
+    document.querySelectorAll('.setup').forEach(n => n.remove());
     const box = document.createElement('div');
     box.className = 'setup';
     box.innerHTML = '<div class="setup-in"><div class="wordmark" style="font-size:30px"><b>VIN</b><span>DEX</span></div>' +
@@ -225,12 +275,21 @@
       (message ? '<p class="setup-err">' + esc(message) + '</p>' : '') +
       '<label for="vxKey">Dropbox app key</label><input id="vxKey" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + esc(c.appKey || '') + '" placeholder="From your Dropbox app’s Settings tab">' +
       '<button class="primary" id="vxGo">Connect Dropbox</button>' +
+      (wait ? '<div class="setup-paste"><label for="vxCode">Dropbox showed you a code instead?</label><input id="vxCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste it here"><button id="vxFinish">Finish connecting</button></div>' : '') +
       '<details><summary>Redirect URI for your Dropbox app</summary><p>Add this exact address under OAuth 2 › Redirect URIs in your Dropbox app’s Settings:</p><code>' + esc(REDIRECT) + '</code></details></div>';
     document.body.appendChild(box);
     box.querySelector('#vxGo').onclick = () => {
       const k = box.querySelector('#vxKey').value.trim();
       if (!k) { box.querySelector('#vxKey').focus(); return; }
       startAuth(k);
+    };
+    const fin = box.querySelector('#vxFinish');
+    if (fin) fin.onclick = async () => {
+      const code = box.querySelector('#vxCode').value.trim();
+      if (!code) { box.querySelector('#vxCode').focus(); return; }
+      fin.disabled = true; fin.textContent = 'Connecting…';
+      try { await finishAuth(code); location.replace(REDIRECT); }
+      catch (e) { setupScreen(e.message); }
     };
   }
 
@@ -239,6 +298,10 @@
     async ready() {
       const q = new URLSearchParams(location.search);
       if (q.get('code')) {
+        const p = pending();
+        // Reply landed somewhere that didn't start this sign-in (the sheet): show the code to paste into the app.
+        if (!p || !cfg().appKey) { history.replaceState(null, '', REDIRECT); codeScreen(q.get('code')); return new Promise(() => {}); }
+        if (q.get('state') !== p.state) { history.replaceState(null, '', REDIRECT); codeScreen(q.get('code')); return new Promise(() => {}); }   // another window's sign-in
         try { await finishAuth(q.get('code')); }
         catch (e) { history.replaceState(null, '', REDIRECT); setupScreen(e.message); return new Promise(() => {}); }
         history.replaceState(null, '', REDIRECT);
@@ -251,7 +314,13 @@
       if (c.folder != null) setFolder(c.folder);
       else if (MEM.data) setCfg({ folder: '/VINDEX' }), setFolder('/VINDEX');   // set up by an earlier version
     },
-    async load() {
+    // On launch the saved copy shows at once ({ cached: true }); the app then asks again with { fresh: true }
+    // to sync with Dropbox in the background, like Notes does.
+    async load(opts) {
+      if (!(opts && opts.fresh) && MEM.data && MEM.data.csv) {
+        const o = MEM.ops, waiting = Object.keys(o.upsert || {}).length + (o.del || []).length;
+        return { rows: cachedRows(), place: place(), version: MEM.data.rev, cached: true, offline: waiting > 0 };
+      }
       try {
         const s = await sync();
         const r = { rows: s.rows, place: place(), version: s.rev };
@@ -318,6 +387,7 @@
       return name;
     },
     imageURL,
+    inbox, inboxDone,
     async disconnect() { localStorage.removeItem(CFG_KEY); localStorage.removeItem(DATA_KEY); try { await IDB.set(DATA_KEY, null); } catch (e) {} location.reload(); }
   };
 })();

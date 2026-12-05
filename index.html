@@ -59,6 +59,7 @@
 
   <div class="capture">
     <input id="q" type="text" placeholder="Type or paste a wine" aria-label="Find a wine, or press Enter to add it" autocomplete="off" spellcheck="false">
+    <div class="parse" id="parse" aria-live="polite" hidden></div>
   </div>
   <div class="tabs" id="tabs" role="group" aria-label="Color"></div>
 
@@ -78,7 +79,7 @@
       <button class="hl" data-hl="#D7F25B" title="Tasting: lime (Cmd+Shift+H steps through the colors)" aria-label="Highlight lime, tasting" style="background:#D7F25B"></button>
       <button class="hl" data-hl="#CDE6FF" title="Region: sky" aria-label="Highlight sky, region" style="background:#CDE6FF"></button>
       <button class="hl" data-hl="#FFDDB0" title="Grapes: apricot" aria-label="Highlight apricot, grapes" style="background:#FFDDB0"></button>
-      <button class="hl" data-hl="#FFD3DC" title="Pink: anything else" aria-label="Highlight pink" style="background:#FFD3DC"></button>
+      <button class="hl" data-hl="#FFD3DC" title="Who it’s for: pink" aria-label="Highlight pink, who it’s for" style="background:#FFD3DC"></button>
       <button class="tb" data-cmd="clear" title="Clear formatting" aria-label="Clear formatting"><svg viewBox="0 0 18 18" width="18" height="18"><path d="M2.5 12.5L9 6L13.5 10.5L9 15H5ZM9 15H16"/></svg></button>
       <span class="rule"></span>
       <button class="tb" data-cmd="list" title="List (or type - at the start of a line)" aria-label="List"><svg viewBox="0 0 18 18" width="18" height="18"><rect x="2" y="3.5" width="3" height="3"/><rect x="2" y="11.5" width="3" height="3"/><path d="M8 5H16M8 13H16"/></svg></button>
@@ -106,15 +107,20 @@
       <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Wine note" spellcheck="false"></div>
       <div class="card-side">
         <div class="card-cover" id="cardCover"></div>
+        <button class="txbtn" id="lookupBtn" title="Search Google for this wine (producer, name, vintage)"><svg viewBox="0 0 18 16" width="18" height="16"><circle cx="7.5" cy="7" r="5"/><path d="M11.2 10.7L16 15.5M5 7H10"/></svg>Look up</button>
+        <button class="txbtn" id="clipBtn" title="Copy a shop or importer page’s link, then click: pick the notes and photo to keep"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M7 9.5L11 5.5M8.5 3.5L10 2A3 3 0 0 1 14.5 6.5L13 8M9.5 12.5L8 14A3 3 0 0 1 3.5 9.5L5 8"/></svg>Clip copied link</button>
+        <button class="txbtn inboxbtn" id="inboxBtn" hidden></button>
         <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 18 16" width="18" height="16"><circle cx="7.5" cy="7" r="5"/><path d="M11.2 10.7L16 15.5"/></svg><span id="photoLabel">Find photo</span></button>
         <label class="txbtn sub"><input type="file" accept="image/*" id="photoInput" hidden>or choose a file</label>
         <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 18 16" width="18" height="16"><path d="M4 1V12H17M1 4H14V15"/></svg>Adjust framing</button>
         <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M1 4H5L12 12H16M1 12H5L7.5 9.2M10 6.5L12 4H16M13.5 1.5L16 4L13.5 6.5M13.5 9.5L16 12L13.5 14.5"/></svg>Shuffle cover</button>
+        <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M4 1H14V15H4Z M7 5H11M7 8H11M7 11H9.5"/></svg>Info sheet</button>
         <div class="hues" id="hues" role="group" aria-label="Wine color"></div>
         <dl class="keys" aria-label="Shortcuts">
           <kbd>#</kbd><span><i class="sw" style="background:#FFDDB0"></i>grapes</span>
           <kbd>@</kbd><span><i class="sw" style="background:#CDE6FF"></i>region, country</span>
           <kbd>~</kbd><span><i class="sw" style="background:#D7F25B"></i>your tasting</span>
+          <kbd>&gt;</kbd><span><i class="sw" style="background:#FFD3DC"></i>who it’s for</span>
           <kbd>-</kbd><span>list</span>
           <kbd>by</kbd><span>producer, line 2</span>
           <kbd>⌘⇧P</kbd><span>selection → producer</span>
@@ -165,12 +171,43 @@
       <div class="pop-actions"><button class="primary" id="frDone">Done</button><button class="secondary" id="frAuto">Back to automatic</button><button class="link" id="frCancel">Cancel</button></div>
     </div>
   </div>
+  <div class="clip" id="clip" role="dialog" aria-label="Clip from a page" hidden>
+    <div class="cl-box">
+      <div class="cl-head"><b id="clSite"></b><span id="clTitle"></span></div>
+      <div class="cl-wait" id="clWait">Reading the page…</div>
+      <div class="cl-body" id="clBody" hidden>
+        <div class="cl-imgs" id="clImgs"></div>
+        <div class="cl-tools"><span id="clCount"></span><button class="link" id="clAll">Select all</button><button class="link" id="clNone">None</button></div>
+        <div class="cl-paras" id="clParas"></div>
+      </div>
+      <div class="cl-actions">
+        <button class="primary" id="clAdd" disabled>Add to note</button>
+        <button class="secondary" id="clLink">Just add the link</button>
+        <button class="link" id="clCancel">Cancel</button>
+      </div>
+    </div>
+  </div>
+  <div class="sheetv" id="sheetv" role="dialog" aria-label="Info sheet" hidden>
+    <div class="sv-box">
+      <div class="sv-mode" id="svMode" role="group" aria-label="What to include"><button data-mode="short" aria-pressed="true">Short</button><button data-mode="full" aria-pressed="false">Full note</button></div>
+      <p class="sv-hint" id="svHint" hidden></p>
+      <div class="sv-scroll"><img id="svImg" alt="Info sheet preview"></div>
+      <div class="sv-actions">
+        <button class="primary" id="svShare" hidden>Share</button>
+        <button class="primary" id="svCopy" hidden>Copy</button>
+        <button class="secondary" id="svSave">Save JPG</button>
+        <button class="link" id="svClose">Close</button>
+      </div>
+    </div>
+  </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>
 <script src="csv.js"></script>
 <script>document.write('<script src="' + (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) && localStorage.getItem('vx-store') !== 'dropbox' ? 'store-http.js' : 'store-dropbox.js') + '"><\/script>')</script>
 <script src="cover.js"></script>
 <script src="frame.js"></script>
+<script src="sheet.js"></script>
+<script src="entry.js"></script>
 <script src="app.js"></script>
 <script>if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 </body>

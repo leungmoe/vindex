@@ -20,11 +20,11 @@
   const S = {
     wines: [], byId: {}, q: '', color: 'All', filters: [], view: 'grid', lstyle: 'type', size: 'm',
     sort: 'date', dir: -1, period: 3, side: 'grapes', tagQ: '', showAll: false, open: null, pv: null,
-    save: 'saved', savedAt: 0, dataDir: '', cardPos: 'line', cardSize: null, edScale: 1, expRange: 0, gaps: false, gapKinds: ['style', 'photo'], gq: [], gi: 0, gap: null
+    save: 'saved', savedAt: 0, dataDir: '', sheetShort: true, cardPos: 'line', cardSize: null, edScale: 1, expRange: 0, gaps: false, gapKinds: ['style', 'photo'], gq: [], gi: 0, gap: null
   };
   try { Object.assign(S, JSON.parse(localStorage.getItem(PREFS) || '{}')); } catch (e) {}
   S.open = null; S.q = ''; S.filters = S.filters || [];
-  const prefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ view: S.view, lstyle: S.lstyle, size: S.size, sort: S.sort, dir: S.dir, period: S.period, side: S.side, color: S.color, cardPos: S.cardPos, cardSize: S.cardSize, edScale: S.edScale, expRange: S.expRange, gapKinds: S.gapKinds })); } catch (e) {} };
+  const prefs = () => { try { localStorage.setItem(PREFS, JSON.stringify({ view: S.view, lstyle: S.lstyle, size: S.size, sort: S.sort, dir: S.dir, period: S.period, side: S.side, color: S.color, cardPos: S.cardPos, cardSize: S.cardSize, edScale: S.edScale, expRange: S.expRange, gapKinds: S.gapKinds, sheetShort: S.sheetShort })); } catch (e) {} };
 
   // ---------- data helpers ----------
   function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
@@ -79,6 +79,7 @@
       setRows(j.rows);
       setSave(j.offline ? 'pending' : 'saved', 0);
       if (j.notice) toast(j.notice, null, null, 20000);
+      if (j.cached) setTimeout(syncInBackground, 0);   // shown from the phone's copy: now catch up with Dropbox
     } catch (e) {
       setSave('error');
       toast(ST.kind === 'local' ? 'Could not reach VINDEX. Try quitting and reopening it.' : 'Could not reach Dropbox: ' + e.message);
@@ -86,6 +87,20 @@
     flushPending();
     render();
   }
+  let bgSync = null;
+  function syncInBackground() { return bgSync || (bgSync = doSync().finally(() => { bgSync = null; })); }
+  async function doSync() {
+    try {
+      const j = await ST.load({ fresh: true });
+      if (j.notice) toast(j.notice, null, null, 20000);
+      if (j.version !== S.version || j.offline) { S.version = j.version; applyRemote(j.rows); }
+      setSave(j.offline ? 'pending' : 'saved', 0);
+    } catch (e) { if (navigator.onLine) toast('Could not reach Dropbox: ' + e.message); }
+  }
+  // The phone app was updated in the background: offer to switch now (it also switches next launch).
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && e.data.type === 'vx-updated' && !dirty.size) toast('VINDEX was updated.', 'Reload', () => location.reload(), 10000);
+  });
   function applyRemote(rows) {
     const keep = S.open ? S.byId[S.open] : null;
     const mine = new Set(dirty);
@@ -103,7 +118,7 @@
     try {
       const v = await ST.version();
       if (v && (S.version ? v !== S.version : !S.wines.length)) {   // changed elsewhere, or the catalog just appeared
-        const j = await ST.load();
+        const j = await ST.load({ fresh: true });
         if (dirty.size) return;
         S.version = j.version;
         applyRemote(j.rows);
@@ -145,7 +160,7 @@
   function flushPending() {
     let p = {}; try { p = JSON.parse(localStorage.getItem(PENDING) || '{}'); } catch (e) {}
     Object.values(p).forEach(r => { const w = fromRow(r); if (!S.byId[w.id]) { S.wines.unshift(w); } S.byId[w.id] = Object.assign(S.byId[w.id] || w, w); dirty.add(w.id); });
-    if (Object.keys(p).length || S.save === 'pending') { if (!Object.keys(p).length && ST.kind === 'dropbox') { ST.load().then(j => { if (!j.offline) { S.version = j.version; setSave('saved', Date.now()); } }).catch(() => {}); } else flush(); }
+    if (Object.keys(p).length || S.save === 'pending') { if (!Object.keys(p).length && ST.kind === 'dropbox') { syncInBackground(); } else flush(); }
   }
   function setSave(state, at) {
     S.save = state; if (at) S.savedAt = at;
@@ -324,10 +339,21 @@
       if (!(img.complete && img.naturalWidth)) img.addEventListener('load', () => applyCrop(img), { once: true });
     });
     $$('img[data-img]:not([src])', root).forEach(img => {
-      const u = ST.imageURL(img.dataset.img, !!img.dataset.small);
-      if (typeof u === 'string') img.src = u; else u.then(x => { if (x) img.src = x; }).catch(() => {});
+      if (IO) { if (!img.dataset.watch) { img.dataset.watch = '1'; IO.observe(img); } return; }
+      loadImg(img);
     });
   }
+  function loadImg(img) {
+    const u = ST.imageURL(img.dataset.img, !!img.dataset.small);
+    if (typeof u === 'string') img.src = u; else u.then(x => { if (x) img.src = x; }).catch(() => { delete img.dataset.watch; });
+  }
+  // On the phone, covers are fetched from its saved copy (or Dropbox) only as they come near the screen,
+  // so the first screen of covers appears first instead of waiting behind all the others.
+  const IO = ST.kind === 'dropbox' && 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(en => {
+    if (!en.isIntersecting) return;
+    IO.unobserve(en.target);
+    if (!en.target.getAttribute('src')) loadImg(en.target);
+  }), { root: document.getElementById('main'), rootMargin: '900px 0px' }) : null;   // #main is the scroller
 
   // ---------- tags drawer ----------
   function renderTags() {
@@ -353,7 +379,7 @@
   // ---------- the card / editor ----------
   const ed = $('#ed'), card = $('#card');
   const BY = /^by\s+/i;
-  function lineType(t, i) { if (i === 0) return 'title'; if (i === 1 && /^by\s/i.test(t)) return 'producer'; if (/^https?:\/\//i.test(t)) return 'link'; if (t[0] === '#') return 'grape'; if (t[0] === '~') return 'taste'; if (t[0] === '@') return 'region'; return 'text'; }
+  function lineType(t, i) { if (i === 0) return 'title'; if (i === 1 && /^by\s/i.test(t)) return 'producer'; if (/^https?:\/\//i.test(t)) return 'link'; if (t[0] === '#') return 'grape'; if (t[0] === '~') return 'taste'; if (t[0] === '>') return 'who'; if (t[0] === '@') return 'region'; return 'text'; }
   function tagBlocks() {
     const isBlock = n => n.nodeType === 1 && /^(DIV|P)$/.test(n.nodeName);
     const lead = [];
@@ -431,7 +457,7 @@
     edited();
   }
   // ---- lists, paragraph styles, highlight colours ----
-  const HL = ['#D7F25B', '#CDE6FF', '#FFDDB0', '#FFD3DC']; // tasting, region, grapes, anything else
+  const HL = ['#D7F25B', '#CDE6FF', '#FFDDB0', '#FFD3DC']; // tasting, region, grapes, who it's for
   const DASH = /^\s*[-–—•]\s+/;
   const isNote = b => !/^(title|producer)$/.test(b.getAttribute('data-t') || '');
   function blockOf(node) { while (node && node.parentNode !== ed) node = node.parentNode; return node && node.parentNode === ed ? node : null; }
@@ -535,7 +561,7 @@
   function openWine(id, fromEl, caretEnd) {
     const w = S.byId[id]; if (!w) return;
     if (S.open && S.open !== id) closeCard(true);
-    S.open = id; S.changed = false;
+    S.open = id; S.changed = false; checkInbox();
     ed.innerHTML = w.notes_html || htmlFor(w);
     reconcileProducer(w);
     convertDashes();
@@ -563,15 +589,39 @@
     const tile = document.querySelector('[data-open="' + id + '"]');
     if (tile) try { tile.focus({ preventScroll: true }); } catch (e) {}
   }
-  function addWine(raw) {
+  // Read the entry line into producer / name / grapes / vintage (entry.js), using the producers and grapes you already have.
+  function parseEntry(raw) {
+    const pros = [], grapes = new Set();
+    S.wines.forEach(w => { if (w.producer) pros.push(w.producer); grapesOf(w).forEach(g => grapes.add(g)); });
+    return window.VXEntry ? window.VXEntry.parse(raw, Array.from(new Set(pros)), Array.from(grapes)) : null;
+  }
+  // Shown under the entry line when Enter would add a new wine, so you can see how it will be read first.
+  function showParse() {
+    const box = $('#parse'), q = S.q.trim();
+    const adds = q && !S.open && (() => { const t = fold(q.replace(/\b(19|20)\d\d\b/g, '').replace(/\s+/g, ' ').trim()); return !S.wines.some(w => fold(w.title) === t) && shown().length !== 1; })();
+    const p = adds ? parseEntry(q) : null;
+    if (!p || !(p.producer || p.grapes.length || p.vintage)) { box.hidden = true; return; }
+    const style = [p.sparkling ? 'Sparkling' : '', p.color].filter(Boolean).join(' ');
+    box.innerHTML = (p.producer ? '<span class="pk">by</span><span class="pp">' + esc(p.producer) + '</span>' : '') +
+      '<span class="pn">' + esc(p.title || 'Untitled') + '</span>' +
+      p.grapes.map(g => '<span class="pg">' + esc(g) + '</span>').join('') +
+      (style ? '<span class="ps">' + (p.color ? '<i class="pdot" style="background:' + ({ Red: '#7A1F2B', White: '#E2CF7A', Orange: '#D9822B', 'Rosé': '#EE9AA8' }[p.color] || 'transparent') + '"></i>' : '') + esc(style) + '</span>' : '') +
+      (p.vintage ? '<span class="pv">' + esc(p.vintage) + '</span>' : '') +
+      '<span class="ph">↩ adds it like this · ⌥↩ adds it as typed</span>';
+    box.hidden = false;
+  }
+  function addWine(raw, asTyped) {
     raw = raw.trim(); if (!raw) return;
+    $('#parse').hidden = true;
+    const p = asTyped || !window.VXEntry ? null : parseEntry(raw);
     const years = raw.match(/\b(19|20)\d\d\b/g) || [];
     let t = raw.replace(/\b(19|20)\d\d\b/g, '').replace(/\s+/g, ' ').trim() || raw;
     if (t === t.toLowerCase()) t = cap(t);
     const low = fold(raw);
-    const color = /ros[eé]|rosato|rosado/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact/.test(low) ? 'Orange' : /\bblanc\b|bianco|\bwhite\b|blanco/.test(low) ? 'White' : /\brouge\b|rosso|\bred\b|tinto/.test(low) ? 'Red' : '';
-    const w = { id: newId(), kind: 'wine', producer: '', title: t, vintages: Array.from(new Set(years)).join(', '), color, style: /p[eé]t-?nat|frizzante|\bbrut\b|\bcava\b|champagne|cr[eé]mant|sparkling/.test(low) ? 'Sparkling' : 'Still',
-      country: '', region: '', grapes: '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString(), rated: '', updated: '', order: 0, flag: '' };
+    const color = p ? p.color : /ros[eé]|rosato|rosado/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact/.test(low) ? 'Orange' : /\bblanc\b|bianco|\bwhite\b|blanco/.test(low) ? 'White' : /\brouge\b|rosso|\bred\b|tinto/.test(low) ? 'Red' : '';
+    const fizz = p ? p.sparkling : /p[eé]t-?nat|frizzante|\bbrut\b|\bcava\b|champagne|cr[eé]mant|sparkling/.test(low);
+    const w = { id: newId(), kind: 'wine', producer: p ? p.producer : '', title: p ? (p.title || 'Untitled') : t, vintages: p ? p.vintage : Array.from(new Set(years)).join(', '), color, style: fizz ? 'Sparkling' : 'Still',
+      country: '', region: '', grapes: p ? p.grapes.join(', ') : '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString(), rated: '', updated: '', order: 0, flag: '' };
     S.wines.unshift(w); S.byId[w.id] = w;
     S.q = ''; $('#q').value = '';
     if (S.sort === 'rating') { S.sort = 'date'; S.dir = -1; }
@@ -582,8 +632,12 @@
     $('#main').scrollTop = 0;
     const el = document.querySelector('[data-open="' + w.id + '"]');
     openWine(w.id, el);
-    setTimeout(() => { ed.innerHTML = '<div>' + esc(w.title + (w.vintages ? ' ' + w.vintages : '')) + '</div><div><br></div>'; tagBlocks(); w.notes_html = ed.innerHTML;
-      try { const r = document.createRange(); r.selectNodeContents(ed.children[1]); r.collapse(true); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }, 80);
+    setTimeout(() => {
+      ed.innerHTML = '<div>' + esc(w.title + (w.vintages ? ' ' + w.vintages : '')) + '</div>' +
+        (w.producer ? '<div>' + esc('by ' + w.producer) + '</div>' : '') +
+        (w.grapes ? '<div>' + esc('#' + grapesOf(w).join(' #')) + '</div>' : '') + '<div><br></div>';
+      tagBlocks(); readEditor(w); markDirty(w);
+      try { const r = document.createRange(); r.selectNodeContents(ed.lastElementChild); r.collapse(true); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }, 80);
   }
   async function setPhoto(file) {
     const w = S.byId[S.open] || S.byId[S.gap]; if (!w || !file || !/^image\//.test(file.type)) return;
@@ -640,6 +694,54 @@
     const t = Object.assign({}, w, { crop: frBox().map(v => v.toFixed(4)).join(' '), band: FR.band || w.band });
     $('#frPreview').innerHTML = coverOf(t, true); hydrate($('#frPreview'));
   }
+  // ---------- info sheet: one wine as a JPG for the team ----------
+  const SV = { blob: null, url: '', name: '', w: null };
+  const fileName = w => ([w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim() || 'Wine') + '.jpg';
+  async function openSheet(w) {
+    if (!window.VXSheet) return;
+    const box = $('#sheetv'); box.hidden = false; box.classList.add('busy');
+    $('#svImg').removeAttribute('src');
+    const art = window.coverArt(Object.assign(artOpts(w), { photo: '' }));
+    const artBg = (art.match(/data-bg="([^"]+)"/) || [])[1] || '';
+    let photo = '';
+    if (w.image) { try { photo = await ST.imageURL(w.image, false); } catch (e) {} }
+    const band = window.bandColors(photo ? String(w.band || '').split(/\s+/)[0] : artBg);
+    try {
+      const r = await window.VXSheet.render({ wine: w, short: !!S.sheetShort, photo, art: (art.match(/<svg[\s\S]*<\/svg>/) || [''])[0], artBg, band,
+        hue: w.color, fizz: sparkling(w), place: place(w), grapes: grapesOf(w).join(', '), vintage: w.vintages || '',
+        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
+      if (SV.url) URL.revokeObjectURL(SV.url);
+      SV.blob = r.jpg; SV.png = r.png; SV.url = URL.createObjectURL(r.jpg); SV.name = fileName(w); SV.w = w;
+      $('#svImg').src = SV.url;
+      $$('#svMode button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.mode === 'short') === !!S.sheetShort)));
+      const hint = $('#svHint');
+      hint.hidden = !(S.sheetShort && !r.marked);
+      hint.textContent = 'Nothing marked for the team yet. Start a line with ~ for tasting or > for who it’s for, or highlight text lime (tasting) or pink (who it’s for).';
+      const file = new File([r.jpg], SV.name, { type: 'image/jpeg' });
+      $('#svShare').hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+      $('#svCopy').hidden = !$('#svShare').hidden || !(ST.copySheet || (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write));
+      box.classList.remove('busy');
+      ($('#svShare').hidden ? ($('#svCopy').hidden ? $('#svSave') : $('#svCopy')) : $('#svShare')).focus();
+    } catch (e) { box.hidden = true; toast('Couldn’t make the info sheet.'); }
+  }
+  function closeSheet() { $('#sheetv').hidden = true; }
+  function saveBlob(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  async function sheetAction(kind) {
+    if (!SV.blob) return;
+    try {
+      if (kind === 'share') { await navigator.share({ files: [new File([SV.blob], SV.name, { type: 'image/jpeg' })] }); return; }
+      if (kind === 'copy') {
+        if (ST.copySheet) { const r = await ST.copySheet(SV.blob); if (r) { toast('Copied. Paste it into Messages.'); return; } }
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': await SV.png() })]); toast('Copied. Paste it into Messages.'); return;
+      }
+      if (ST.saveSheet) { const r = await ST.saveSheet(SV.blob, SV.name); if (r && r.saved) { toast('Saved ' + r.saved.split('/').pop()); return; } if (r && r.canceled) return; }
+      saveBlob(SV.blob, SV.name);
+    } catch (e) { if (e && e.name !== 'AbortError') toast(kind === 'copy' ? 'Couldn’t copy. Try Save JPG.' : 'Couldn’t do that. Try again.'); }
+  }
+  window.__vxSheet = () => { const w = S.byId[S.open]; if (w) openSheet(w); else toast('Open a wine first.'); };
   function openFramer(w) {
     if (!w || !w.image) return;
     FR.w = w; FR.img = $('#frImg'); FR.band = w.band;
@@ -672,6 +774,13 @@
     $('#frZoom').addEventListener('input', e => { FR.z = +e.target.value; frDraw(true); });
     $('#frDone').addEventListener('click', () => closeFramer(true));
     $('#frCancel').addEventListener('click', () => closeFramer(false));
+    $('#svShare').addEventListener('click', () => sheetAction('share'));
+    $('#svCopy').addEventListener('click', () => sheetAction('copy'));
+    $('#svSave').addEventListener('click', () => sheetAction('save'));
+    $('#svClose').addEventListener('click', closeSheet);
+    $('#svMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !SV.w) return; S.sheetShort = b.dataset.mode === 'short'; prefs(); openSheet(SV.w); });
+    $('#sheetv').addEventListener('mousedown', e => { if (e.target.id === 'sheetv') closeSheet(); });
+    $('#sheetv').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); } });
     $('#frAuto').addEventListener('click', () => { try { const f = window.frameLabel(FR.img); frFromCrop(f.crop); FR.band = f.band; frDraw(); } catch (e) {} });
     $('#frameBtn').addEventListener('click', () => openFramer(S.byId[S.open]));
     $('#framer').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFramer(false); } if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); closeFramer(true); } });
@@ -830,7 +939,9 @@
   };
 
   // ---------- events ----------
-  $('#q').addEventListener('input', e => { S.q = e.target.value; render(); });
+  $('#q').addEventListener('input', e => { S.q = e.target.value; render(); showParse(); });
+  $('#q').addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== $('#q')) $('#parse').hidden = true; }, 150); });
+  $('#q').addEventListener('focus', showParse);
   $('#q').addEventListener('keydown', e => {
     if (e.key === 'Enter') {
       e.preventDefault();
@@ -839,11 +950,13 @@
       const exact = S.wines.find(w => fold(w.title) === t);
       const list = shown();
       const clearQ = () => { S.q = ''; e.target.value = ''; render(); };
-      if (e.metaKey || e.ctrlKey) addWine(q);
+      if (e.altKey) addWine(q, true);   // exactly as typed, no producer or grape detection
+      else if (e.metaKey || e.ctrlKey) addWine(q);
       else if (exact) { clearQ(); openWine(exact.id); }
       else if (list.length === 1) { clearQ(); openWine(list[0].id); }
       else addWine(q);
-    } else if (e.key === 'Escape') { S.q = ''; e.target.value = ''; render(); }
+      showParse();
+    } else if (e.key === 'Escape') { S.q = ''; e.target.value = ''; render(); showParse(); }
   });
   document.addEventListener('click', e => {
     const t = e.target.closest('button, a'); if (!t) { if (!$('#bk').hidden && !e.target.closest('#bk')) closeBackups(); return; }
@@ -904,6 +1017,7 @@
     else if (t.id === 'filterBtn') { const dr = $('#drawer'); dr.hidden = !dr.hidden; if (!dr.hidden) { renderTags(); $('#tagQ').focus(); } render(); }
     else if (t.id === 'drawerClose') { $('#drawer').hidden = true; render(); $('#filterBtn').focus(); }
     else if (t.id === 'closeBtn') closeCard();
+    else if (t.id === 'sheetBtn') { const w = S.byId[S.open]; if (w) openSheet(w); }
     else if (t.id === 'shuffleBtn') { const w = S.byId[S.open]; if (w) { w.cover_seed = (w.cover_seed || 0) + 1; S.changed = true; markDirty(w); renderCardSide(w); refreshBehind(); } }
     else if (t.id === 'delBtn') {
       const w = S.byId[S.open]; if (!w) return;
@@ -918,7 +1032,7 @@
   $$('.card-bar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
   document.addEventListener('mousedown', e => {
     if (!S.open || card.hidden) return;
-    if (e.target.closest('#card, [data-open], #drawer, #bk, #toast, #saveBtn')) return;
+    if (e.target.closest('#card, [data-open], #drawer, #bk, #toast, #saveBtn, #sheetv, #framer, #clip')) return;
     closeCard();
   });
   // remember the card size after it's resized from its corner
@@ -974,6 +1088,8 @@
     const img = Array.from(cd.files || []).find(f => /^image\//.test(f.type));
     if (img) { e.preventDefault(); setPhoto(img); return; }
     e.preventDefault();
+    const pasted = String(cd.getData('text/plain') || '').trim();
+    if (ST.clip && /^https?:\/\/\S+$/.test(pasted) && !/\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(pasted)) { clipURL(pasted); return; }
     const lines = String(cd.getData('text/plain') || '').replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n');
     cmd('defaultParagraphSeparator', 'div');
     lines.forEach((l, i) => { if (i) cmd('insertParagraph'); if (l) cmd('insertText', l); });
@@ -986,6 +1102,97 @@
     toast('Drag the photo you like onto VINDEX.');
   }
   $('#findPhoto').addEventListener('click', () => { const w = S.byId[S.open]; if (w) findPhoto(w); });
+
+  // ---------- research: look a wine up, then clip notes and a photo from shop and importer pages ----------
+  function lookUp(w) {
+    const q = [w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ');
+    window.open('https://www.google.com/search?q=' + encodeURIComponent(q + ' wine'), '_blank');
+    toast(ST.clip ? 'Copy a good page’s link, then click Clip copied link.' : 'On a good page, tap Share › Send to VINDEX.');
+  }
+  const CL = { c: null, pick: -1, wine: null };
+  const firstURL = t => (String(t || '').match(/https?:\/\/[^\s<>"']+/) || [''])[0].replace(/[).,;]+$/, '');
+  async function clipCopied() {
+    if (!ST.clip) { toast('On iPhone, open the page in Safari and tap Share › Send to VINDEX.'); return; }
+    let t = ''; try { t = await navigator.clipboard.readText(); } catch (e) {}
+    const url = firstURL(t);
+    if (!url) { toast('Copy a shop or importer page’s link first, then click Clip copied link.'); return; }
+    clipURL(url);
+  }
+  async function clipURL(url) {
+    const w = S.byId[S.open]; if (!w) return;
+    CL.wine = w.id; CL.c = { url, site: url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], title: '', paragraphs: [], images: [] };
+    $('#clip').hidden = false; $('#clSite').textContent = CL.c.site; $('#clTitle').textContent = '';
+    $('#clWait').hidden = false; $('#clWait').textContent = 'Reading the page…'; $('#clBody').hidden = true; $('#clAdd').disabled = true;
+    $('#clCancel').focus();
+    try {
+      const c = await ST.clip(url);
+      if ($('#clip').hidden || !CL.c || CL.c.url !== url) return;   // closed meanwhile
+      if (c && c.imageOnly) { closeClip(); photoFromURL(url); return; }
+      if (!c || (!c.paragraphs.length && !c.images.length)) { $('#clWait').textContent = 'Couldn’t find a description or photo on that page. You can still add the link.'; return; }
+      showClip(c);
+    } catch (e) { if (!$('#clip').hidden) $('#clWait').textContent = (e.message || 'Couldn’t read that page.') + ' You can still add the link.'; }
+  }
+  function showClip(c) {
+    const w = S.byId[CL.wine]; CL.c = c;
+    $('#clip').hidden = false; $('#clWait').hidden = true; $('#clBody').hidden = false;
+    $('#clSite').textContent = c.site || 'Clip'; $('#clTitle').textContent = c.title || '';
+    CL.pick = c.images.length && w && !w.image ? 0 : -1;
+    const imgs = c.images.map((s, i) => '<button data-pick="' + i + '" aria-pressed="' + (i === CL.pick) + '" title="Use as the cover"><img src="' + esc(s) + '" alt="" referrerpolicy="no-referrer"></button>').join('');
+    $('#clImgs').innerHTML = imgs ? imgs + '<button data-pick="-1" aria-pressed="' + (CL.pick < 0) + '">' + (w && w.image ? 'Keep current photo' : 'No photo') + '</button>' : '';
+    $('#clParas').innerHTML = c.paragraphs.map((p, i) => {
+      const li = DASH.test(p), keep = p.length >= (li ? 8 : 25) && !/^\$|\b\d+\s?ml\b|\bsku\b/i.test(p);
+      return '<label class="' + (li ? 'li' : '') + '"><input type="checkbox" data-i="' + i + '"' + (keep ? ' checked' : '') + '><span>' + esc(p) + '</span></label>';
+    }).join('');
+    clipCount(); $('#clAdd').disabled = false; $('#clAdd').focus();
+  }
+  function clipCount() { const n = $$('#clParas input:checked').length; $('#clCount').textContent = CL.c && CL.c.paragraphs.length ? n + ' of ' + CL.c.paragraphs.length + ' paragraphs' : 'No text on this page'; }
+  function closeClip() { $('#clip').hidden = true; CL.c = null; }
+  function appendLines(lines) {
+    if (S.open !== CL.wine) return;
+    let last = ed.lastElementChild;
+    if (last && !(last.textContent || '').trim() && ed.children.length > 1) last.remove();
+    lines.forEach(l => { const d = document.createElement('div'); d.textContent = l; ed.appendChild(d); });
+    const end = document.createElement('div'); end.innerHTML = '<br>'; ed.appendChild(end);
+    convertDashes(); edited();
+  }
+  async function applyClip(linkOnly) {
+    const c = CL.c, w = S.byId[CL.wine]; if (!c || !w) { closeClip(); return; }
+    const picked = linkOnly ? [] : $$('#clParas input:checked').map(x => c.paragraphs[+x.dataset.i]);
+    const lines = picked.slice(); if (c.url) lines.push(c.url);
+    if (lines.length) appendLines(lines);
+    const img = !linkOnly && CL.pick >= 0 ? c.images[CL.pick] : '';
+    const id = c.id; closeClip();
+    if (img) await photoFromURL(img);
+    if (id && ST.inboxDone) { try { await ST.inboxDone(id); } catch (e) {} checkInbox(); }
+    toast(picked.length ? 'Added ' + picked.length + ' paragraph' + (picked.length === 1 ? '' : 's') + (c.site ? ' from ' + c.site : '') + '.' : 'Link added.');
+  }
+  // Clips sent from the phone's Share menu wait in the catalog's inbox folder.
+  let inboxSeen = '';
+  async function checkInbox() {
+    if (!ST.inbox) return;
+    let list = []; try { list = await ST.inbox(); } catch (e) { return; }
+    S.clips = list;
+    const b = $('#inboxBtn'), n = list.length;
+    b.hidden = !n; b.textContent = n ? (n === 1 ? 'Clip from ' + (list[0].site || 'your phone') : n + ' clips waiting') + ' ›' : '';
+    const sig = list.map(c => c.id).join('|');
+    if (n && sig !== inboxSeen && !S.open) toast(n === 1 ? 'A clip from ' + (list[0].site || 'your phone') + ' is waiting. Open a wine to add it.' : n + ' clips are waiting. Open a wine to add them.');
+    inboxSeen = sig;
+  }
+  $('#lookupBtn').addEventListener('click', () => { const w = S.byId[S.open]; if (w) lookUp(w); });
+  $('#clipBtn').addEventListener('click', clipCopied);
+  $('#inboxBtn').addEventListener('click', () => { if (!S.clips || !S.clips.length || !S.open) return; CL.wine = S.open; showClip(S.clips[0]); });
+  $('#clAdd').addEventListener('click', () => applyClip(false));
+  $('#clLink').addEventListener('click', () => applyClip(true));
+  $('#clCancel').addEventListener('click', closeClip);
+  $('#clAll').addEventListener('click', () => { $$('#clParas input').forEach(x => { x.checked = true; }); clipCount(); });
+  $('#clNone').addEventListener('click', () => { $$('#clParas input').forEach(x => { x.checked = false; }); clipCount(); });
+  $('#clParas').addEventListener('change', clipCount);
+  $('#clImgs').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (!b) return; CL.pick = +b.dataset.pick; $$('#clImgs [data-pick]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+  $('#clip').addEventListener('mousedown', e => { if (e.target.id === 'clip') closeClip(); });
+  $('#clip').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeClip(); } });
+  setInterval(() => { if (!document.hidden) checkInbox(); }, 60000);
+  setTimeout(checkInbox, 2500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInbox(); });
   // While a wine is open, a photo dropped anywhere in the window becomes its cover: files, or images dragged from a browser.
   let dragDepth = 0, innerDrag = false;
   const photoDrag = dt => { const ty = Array.from((dt && dt.types) || []); return ty.includes('Files') || ty.includes('text/uri-list') || ty.includes('text/html'); };
@@ -1004,6 +1211,10 @@
     const html = dt.getData('text/html');
     if (html) { const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]'); if (img) src = img.getAttribute('src'); }
     if (!src) { const u = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#'); if (u && /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u)) src = u; }
+    if (!src && ST.clip && S.open) {   // a page link (not a picture): read it for notes and photos
+      const u = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#');
+      if (u && /^https?:/i.test(u)) { e.preventDefault(); e.stopPropagation(); clipURL(u); return; }
+    }
     if (!src) return; // plain text: let it drop into the note as usual
     e.preventDefault(); e.stopPropagation();
     photoFromURL(src);
@@ -1012,7 +1223,7 @@
     toast('Getting the photo…');
     try {
       let blob;
-      if (/^data:image\//.test(src)) blob = await (await fetch(src)).blob();
+      if (/^(data:image\/|blob:|\/)/.test(src)) blob = await (await fetch(src)).blob();   // already here (pasted, or a phone clip)
       else if (ST.fetchImage) blob = await ST.fetchImage(src);
       else blob = await (await fetch(src)).blob();
       if (!blob || !/^image\//.test(blob.type)) throw new Error('not an image');
@@ -1022,6 +1233,8 @@
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
     if (e.key === 'Escape') {
+      if (!$('#clip').hidden) { closeClip(); return; }
+      if (!$('#sheetv').hidden) { closeSheet(); return; }
       if (!$('#bk').hidden) { closeBackups(); return; }
       if (S.open) { closeCard(); return; }
       if (!$('#drawer').hidden) { $('#drawer').hidden = true; render(); return; }
