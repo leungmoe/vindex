@@ -1,35 +1,37 @@
 // Generated covers for wines without a label photo. Same name + seed always gives the same cover.
 (function () {
+  // Generated covers use the app's own family: ink, paper, the wine style colour and the soft highlight colours.
+  const I = '#17181A', P = '#FBFBF8';
   const PALS = {
     red: [
-      { bg: '#6E1423', a: '#C8334B', b: '#F2B6C0', c: '#2A0A10', ink: '#FBE9EC' },
-      { bg: '#E4B4B9', a: '#9C1F36', b: '#5A0F1E', c: '#F6E3E4', ink: '#3B0A14' },
-      { bg: '#2B1B3D', a: '#B1233A', b: '#E5677B', c: '#F4C7CE', ink: '#F8E8EA' },
-      { bg: '#C03B2B', a: '#F0A58F', b: '#3C0F0F', c: '#FFD9CB', ink: '#2C0A0A' }
+      { bg: '#E8737F', a: I, b: '#F6B9CF', c: P, ink: I },
+      { bg: '#F4C2C6', a: '#E8737F', b: I, c: P, ink: I },
+      { bg: I, a: '#E8737F', b: '#F4C2C6', c: P, ink: P },
+      { bg: '#C9505E', a: '#F6B9CF', b: I, c: '#FFD3DC', ink: P }
     ],
     white: [
-      { bg: '#F0E8A8', a: '#C9B83C', b: '#3E5B2A', c: '#FFF8D0', ink: '#27331A' },
-      { bg: '#DDEBC6', a: '#7FA63D', b: '#2D4A22', c: '#F6F9DE', ink: '#1F3318' },
-      { bg: '#F6F1D8', a: '#E8C547', b: '#1F4E5F', c: '#FFFFFF', ink: '#14313B' },
-      { bg: '#BFD7D2', a: '#F1E27A', b: '#255A4F', c: '#E9F2EC', ink: '#133B33' }
+      { bg: '#EEE6A2', a: I, b: '#D7F25B', c: P, ink: I },
+      { bg: '#D7F25B', a: '#EEE6A2', b: I, c: P, ink: I },
+      { bg: '#F7F3D4', a: '#CDE6FF', b: I, c: '#EEE6A2', ink: I },
+      { bg: '#CDE6FF', a: '#EEE6A2', b: I, c: P, ink: I }
     ],
     orange: [
-      { bg: '#EE8C3D', a: '#FFD27A', b: '#6B2E0B', c: '#FFEBC8', ink: '#3A1707' },
-      { bg: '#7A3B14', a: '#E8923C', b: '#FFD9A0', c: '#3A1A08', ink: '#FFEBD0' },
-      { bg: '#F4C28A', a: '#D2601A', b: '#7C2D12', c: '#FFF1DC', ink: '#4A1A08' },
-      { bg: '#D96A2B', a: '#F7B267', b: '#2E1A47', c: '#FFE3C2', ink: '#26123A' }
+      { bg: '#F7B066', a: I, b: '#FFDDB0', c: P, ink: I },
+      { bg: '#FFDDB0', a: '#F7B066', b: I, c: P, ink: I },
+      { bg: I, a: '#F7B066', b: '#FFDDB0', c: P, ink: P },
+      { bg: '#E59A4E', a: '#FFDDB0', b: I, c: '#D7F25B', ink: I }
     ],
     rose: [
-      { bg: '#F4B8C4', a: '#D9455F', b: '#7B1E33', c: '#FFE3E8', ink: '#5E1226' },
-      { bg: '#FADBD8', a: '#EF8A9B', b: '#B0304D', c: '#FFF4F2', ink: '#6B1A2E' },
-      { bg: '#D9496A', a: '#F8C1CC', b: '#FFF1F4', c: '#7A1630', ink: '#FFF1F4' },
-      { bg: '#EBA7B4', a: '#F6E0CF', b: '#8C2A45', c: '#C94767', ink: '#4F1022' }
+      { bg: '#F6B9CF', a: I, b: '#FFD3DC', c: P, ink: I },
+      { bg: '#FFD3DC', a: '#F6B9CF', b: I, c: P, ink: I },
+      { bg: '#E2DBFF', a: '#F6B9CF', b: I, c: P, ink: I },
+      { bg: I, a: '#F6B9CF', b: '#FFD3DC', c: P, ink: P }
     ],
     none: [
-      { bg: '#D7D9D2', a: '#8A9A8F', b: '#2F3A34', c: '#F0F2EC', ink: '#1F2622' },
-      { bg: '#BBD0DC', a: '#4C7A96', b: '#17303F', c: '#E6F0F5', ink: '#10242F' },
-      { bg: '#C9C1DA', a: '#6B5BA6', b: '#241B4A', c: '#EEEAF6', ink: '#1A1238' },
-      { bg: '#E0D7C8', a: '#B09A72', b: '#3D3320', c: '#F7F2E8', ink: '#2B2316' }
+      { bg: '#E4E5DF', a: I, b: '#CDE6FF', c: P, ink: I },
+      { bg: '#CDE6FF', a: I, b: '#E2DBFF', c: P, ink: I },
+      { bg: '#E2DBFF', a: '#CDE6FF', b: I, c: P, ink: I },
+      { bg: I, a: '#D7F25B', b: '#E4E5DF', c: P, ink: P }
     ]
   };
   const HUE = { Red: 'red', White: 'white', Orange: 'orange', 'Rosé': 'rose' };
@@ -92,7 +94,9 @@
     return L;
   }
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const STYLE = { Red: '#7A1F2B', White: '#E2CF7A', Orange: '#D9822B', 'Rosé': '#EE9AA8' };
+  // Wine style colours, shared by the whole app: the same soft family as the highlight colours, one step deeper
+  // so they read as marks (and red stays clearly apart from rosé).
+  const STYLE = window.VX_STYLE = { Red: '#E8737F', White: '#EEE6A2', Orange: '#F7B066', 'Rosé': '#F6B9CF' };
   const BUBBLES = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="4.2" cy="9.6" r="2.7"/><circle cx="9.8" cy="9.9" r="2"/><circle cx="7.6" cy="3.9" r="2.2"/></svg>';
 
   // Band colours: keep the label's hue, but make sure the text reads. Text is paper on dark bands and ink on light ones;

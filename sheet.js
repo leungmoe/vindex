@@ -4,8 +4,8 @@
 // tasting notes and the rest of the note; a small VINDEX footer.
 (function () {
   const W = 1080, M = 72, INK = '#17181A', PAPER = '#FBFBF8', MUT = '#4B4E52', LINE = '#D4D5CE';
-  const HL = { region: '#CDE6FF', grapes: '#FFDDB0', taste: '#D7F25B', who: '#FFD3DC' };
-  const STYLE = { Red: '#7A1F2B', White: '#E2CF7A', Orange: '#D9822B', 'Rosé': '#EE9AA8' };
+  const HL = { region: '#CDE6FF', grapes: '#FFDDB0', taste: '#D7F25B', who: '#FFD3DC', notes: '#E2DBFF' };
+  const STYLE = window.VX_STYLE;
   const UI = 'Archivo, system-ui, sans-serif', SERIF = 'Fraunces, Georgia, serif';
 
   function setFont(ctx, weight, size, family, narrow, italic) {
@@ -54,7 +54,8 @@
       const d = document.createElement('div'); d.innerHTML = w.notes_html;
       Array.from(d.children).forEach((b, i) => {
         const t = (b.textContent || '').replace(/\s+/g, ' ').trim(), ty = b.getAttribute('data-t') || '';
-        if (!t || i === 0 || /^(title|producer|grape|region|taste|who|link)$/.test(ty) || /^[#@~>]/.test(t) || /^https?:\/\//i.test(t)) return;
+        if (ty === 'rule' || /^(-{3,}|—{2,}|_{3,})$/.test(t)) { out.push({ kind: 'rule', text: '' }); return; }
+        if (!t || i === 0 || /^(title|producer|grape|region|taste|who|sheet|drank|link)$/.test(ty) || /^[#@~>+%]/.test(t) || /^https?:\/\//i.test(t)) return;
         if (i === 1 && /^by\s/i.test(t)) return;
         const m = t.match(BULLET);
         out.push(b.hasAttribute('data-li') ? { kind: 'li', text: t } : m ? { kind: 'li', text: t.slice(m[0].length) } : { kind: b.getAttribute('data-p') || 'p', text: t });
@@ -62,7 +63,8 @@
       return out;
     }
     String(w.notes || '').split('\n').map(x => x.trim()).filter(Boolean).forEach(t => {
-      if (/^[#@~>]/.test(t) || /^https?:\/\//i.test(t)) return;
+      if (/^(-{3,}|—{2,}|_{3,})$/.test(t)) { out.push({ kind: 'rule', text: '' }); return; }
+      if (/^[#@~>+%]/.test(t) || /^https?:\/\//i.test(t)) return;
       const m = t.match(BULLET);
       out.push(m ? { kind: 'li', text: t.slice(m[0].length) } : { kind: 'p', text: t });
     });
@@ -71,19 +73,20 @@
 
   // What's marked for the team: "~" lines and lime highlights are tasting; ">" lines and pink highlights say who it's for.
   function marked(w) {
-    const taste = [], who = [], add = (list, t) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t && list.indexOf(t) < 0) list.push(t); };
+    const taste = [], who = [], notes = [], add = (list, t) => { t = String(t || '').replace(/\s+/g, ' ').trim(); if (t && list.indexOf(t) < 0) list.push(t); };
     const lines = String(w.notes || '').split('\n');
-    lines.forEach(l => { l = l.trim(); if (l[0] === '~') add(taste, l.slice(1)); else if (l[0] === '>') add(who, l.slice(1)); });
+    lines.forEach(l => { l = l.trim(); if (l[0] === '~') add(taste, l.slice(1)); else if (l[0] === '>') add(who, l.slice(1)); else if (l[0] === '+') add(notes, l.slice(1)); });
     if (w.notes_html) {
       const d = document.createElement('div'); d.innerHTML = w.notes_html;
       d.querySelectorAll('[style*="background"]').forEach(el => {
         const c = (el.getAttribute('style') || '').toLowerCase().replace(/\s+/g, '');
         if (/215,242,91|#d7f25b/.test(c)) add(taste, el.textContent);
         else if (/255,211,220|#ffd3dc/.test(c)) add(who, el.textContent);
+        else if (/226,219,255|#e2dbff/.test(c)) add(notes, el.textContent);
       });
     }
     if (!taste.length && w.tasting) add(taste, w.tasting);
-    return { taste: taste.join('\n'), who: who.join('\n') };
+    return { taste: taste.join('\n'), who: who.join('\n'), notes };
   }
 
   // o: { wine, short, photo (image URL or ''), art (generated cover SVG string or ''), artBg, band: [bg, ink], hue, fizz, place, grapes, vintage, date }
@@ -157,12 +160,31 @@
         if (ctx.canvas.width) { ctx.fillStyle = INK; lines.forEach((l, i) => ctx.fillText(l, M, y + i * 56)); }
         y += lines.length * 56 + 30;
       }
+      // ---- notes marked for the sheet (+ lines, lilac highlights) ----
+      if (mk.notes.length) {
+        if (ctx.canvas.width) { ctx.fillStyle = LINE; ctx.fillRect(M, y - 40, W - 2 * M, 2); }
+        y += 34;
+        setFont(ctx, 700, 26, UI);
+        if (ctx.canvas.width) { const lw = ctx.measureText('Notes').width; ctx.fillStyle = HL.notes; ctx.fillRect(M - 8, y - 26, lw + 16, 36); ctx.fillStyle = INK; ctx.fillText('Notes', M, y); }
+        y += 62;
+        mk.notes.forEach(n => {
+          const li = BULLET.test(n), t = li ? n.replace(BULLET, '') : n, ind = li ? 46 : 0;
+          setFont(ctx, 400, 36, SERIF); const lines = wrap(ctx, t, W - 2 * M - ind);
+          if (ctx.canvas.width) {
+            ctx.fillStyle = INK; lines.forEach((l, i) => ctx.fillText(l, M + ind, y + i * 52));
+            if (li) { const s = 17; ctx.fillRect(M + 6, y - 23, s, s); ctx.fillStyle = '#B8F23A'; ctx.fillRect(M + 6, y - 23 + s * 0.7, s, s * 0.3); }
+          }
+          y += lines.length * 52 + 14;
+        });
+        y += 16;
+      }
       // ---- the rest of the note ----
       const blocks = o.short ? [] : noteBlocks(w);
       if (blocks.length) {
         if (ctx.canvas.width) { ctx.fillStyle = LINE; ctx.fillRect(M, y - 6, W - 2 * M, 2); }
         y += 64;
         blocks.forEach(b => {
+          if (b.kind === 'rule') { if (ctx.canvas.width) { ctx.fillStyle = INK; ctx.fillRect(M, y - 10, W - 2 * M, 3); } y += 40; return; }
           const S = { h: [800, 44, UI, 58, 18], s: [700, 34, UI, 46, 10], q: [400, 34, SERIF, 50, 0], m: [400, 28, SERIF, 40, 0], li: [400, 34, SERIF, 50, 0], p: [400, 34, SERIF, 50, 0] }[b.kind] || [400, 34, SERIF, 50, 0];
           const ind = b.kind === 'li' ? 46 : b.kind === 'q' ? 40 : 0;
           setFont(ctx, S[0], S[1], S[2], false, b.kind === 'q');
@@ -178,6 +200,7 @@
         });
       }
       // ---- footer ----
+      if (o.noFooter) return y + 24;   // in a tasting sheet, one footer goes at the very end
       y += 40;
       if (ctx.canvas.width) {
         ctx.fillStyle = INK; ctx.fillRect(M, y, W - 2 * M, 4);
@@ -200,7 +223,29 @@
     try { jpg = await toBlob(cv, 'image/jpeg', 0.9); }
     catch (e) { cv = paint(false); jpg = await toBlob(cv, 'image/jpeg', 0.9); }   // some browsers won't export a drawn SVG
     if (artURL) URL.revokeObjectURL(artURL);
-    return { jpg, png: () => toBlob(cv, 'image/png'), width: W, height: H, marked: !!(mk.taste || mk.who) };
+    return { jpg, png: () => toBlob(cv, 'image/png'), width: W, height: H, marked: !!(mk.taste || mk.who || mk.notes.length), canvas: cv };
   }
-  window.VXSheet = { render };
+  // A tasting sheet: several wines' sheets one under another, with a title on top and one footer.
+  async function stack(rs, o) {
+    const HEAD = 210, GAP = 28, FOOT = 140;
+    const H = HEAD + rs.reduce((a, r) => a + r.canvas.height, 0) + GAP * (rs.length - 1) + FOOT;
+    const k = Math.min(1, 15000 / H);   // phones won't make pictures much taller than this
+    const cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+    const ctx = cv.getContext('2d'); ctx.scale(k, k);
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = INK; setFont(ctx, 800, 96, UI, true); ctx.fillText(o.title, M, 128);
+    setFont(ctx, 500, 32, UI); ctx.fillStyle = MUT; ctx.fillText(o.date + '  ·  ' + rs.length + (rs.length === 1 ? ' wine' : ' wines'), M, 178);
+    let y = HEAD;
+    rs.forEach((r, i) => {
+      ctx.drawImage(r.canvas, 0, y); y += r.canvas.height;
+      if (i < rs.length - 1) { ctx.fillStyle = INK; ctx.fillRect(0, y + GAP / 2 - 3, W, 6); y += GAP; }
+    });
+    y += 30; ctx.fillStyle = INK; ctx.fillRect(M, y, W - 2 * M, 4);
+    setFont(ctx, 900, 34, UI); ctx.fillText('VIN', M, y + 62); const vw = ctx.measureText('VIN').width;
+    setFont(ctx, 300, 34, UI); ctx.fillText('DEX', M + vw, y + 62);
+    const toBlob = (c, type, q) => new Promise((ok, bad) => { try { c.toBlob(b => b ? ok(b) : bad(new Error('blob')), type, q); } catch (e) { bad(e); } });
+    const jpg = await toBlob(cv, 'image/jpeg', 0.88);
+    return { jpg, png: () => toBlob(cv, 'image/png'), marked: rs.some(r => r.marked), canvas: cv };
+  }
+  window.VXSheet = { render, stack };
 })();

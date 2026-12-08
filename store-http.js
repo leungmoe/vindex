@@ -38,8 +38,12 @@
     async clip(url) {
       const r = await fetch('/api/clip', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
       if (r.status === 404) return null;
-      const j = await r.json(); if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j;
+      const j = await r.json();
+      if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.blocked = j.blocked || 0; throw e; }
+      return j;
     },
+    // Where the text on the clipboard was copied from (the Mac app reads it; elsewhere '').
+    async clipSource() { try { const r = await fetch('/api/clipboard-source'); if (!r.ok) return ''; return (await r.json()).url || ''; } catch (e) { return ''; } },
     async inbox() { const r = await fetch('/api/inbox'); if (!r.ok) return []; return (await r.json()).clips || []; },
     async inboxDone(id) { await fetch('/api/inbox/done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); },
     async fetchImage(url) {

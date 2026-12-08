@@ -53,6 +53,8 @@
         <button class="ic" data-size="l" title="Large covers" aria-label="Large covers"><svg viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="15" height="15"/></svg></button>
       </div>
       <span class="rule"></span>
+        <label class="ic snap" id="snapBtn" title="New wine from a label photo" aria-label="New wine from a label photo"><input type="file" accept="image/*" capture="environment" id="snapInput" hidden><svg viewBox="0 0 20 20"><path d="M2.5 6.5H6L7.5 4H12.5L14 6.5H17.5V16H2.5Z"/><circle cx="10" cy="11" r="3"/></svg></label>
+        <button class="ic" id="menuBtn" aria-haspopup="true" aria-expanded="false" title="More: fill gaps, tidy notes, tasting sheet, export, backups" aria-label="More"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.3"/><circle cx="10" cy="10" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/></svg></button>
         <button class="ic" id="filterBtn" aria-expanded="false" title="Grapes, regions and producers" aria-label="Grapes, regions and producers"><svg viewBox="0 0 20 20"><path d="M2.5 5H17.5M5.5 10H14.5M8.5 15H11.5"/></svg><span id="filterCount" class="fcount"></span></button>
     </div>
   </header>
@@ -80,6 +82,7 @@
       <button class="hl" data-hl="#CDE6FF" title="Region: sky" aria-label="Highlight sky, region" style="background:#CDE6FF"></button>
       <button class="hl" data-hl="#FFDDB0" title="Grapes: apricot" aria-label="Highlight apricot, grapes" style="background:#FFDDB0"></button>
       <button class="hl" data-hl="#FFD3DC" title="Who it’s for: pink" aria-label="Highlight pink, who it’s for" style="background:#FFD3DC"></button>
+      <button class="hl" data-hl="#E2DBFF" title="Notes for the info sheet: lilac" aria-label="Highlight lilac, notes for the info sheet" style="background:#E2DBFF"></button>
       <button class="tb" data-cmd="clear" title="Clear formatting" aria-label="Clear formatting"><svg viewBox="0 0 18 18" width="18" height="18"><path d="M2.5 12.5L9 6L13.5 10.5L9 15H5ZM9 15H16"/></svg></button>
       <span class="rule"></span>
       <button class="tb" data-cmd="list" title="List (or type - at the start of a line)" aria-label="List"><svg viewBox="0 0 18 18" width="18" height="18"><rect x="2" y="3.5" width="3" height="3"/><rect x="2" y="11.5" width="3" height="3"/><path d="M8 5H16M8 13H16"/></svg></button>
@@ -91,9 +94,11 @@
           <button role="menuitem" data-para="" class="pm-b">Body <kbd>⌘⌥0</kbd></button>
           <button role="menuitem" data-para="q" class="pm-q">Quote</button>
           <button role="menuitem" data-para="m" class="pm-m">Small</button>
+          <button role="menuitem" data-divider="1" class="pm-d">Divider <kbd>⌘⇧-</kbd></button>
           <div class="pm-size"><span>Text size</span><button data-zoom="-1" aria-label="Smaller text">A−</button><button data-zoom="0" aria-label="Default text size" id="zoomVal">100%</button><button data-zoom="1" aria-label="Larger text">A+</button></div>
         </div>
       </div>
+      <button class="tb tb-mk" id="marksBtn" title="Mark this line: grapes, region, tasting… (or type / at the start of a line)" aria-label="Mark this line" aria-haspopup="true"><svg viewBox="0 0 18 18" width="18" height="18"><path d="M3 3H10L15.5 8.5L8.5 15.5L3 10Z"/><circle cx="6.5" cy="6.5" r="1.2"/></svg></button>
       <button class="tb tb-by" data-cmd="producer" title="Producer: select it in the name line, then press this or Cmd+Shift+P" aria-label="Move selection to producer">by</button>
       <span class="rule"></span>
       <div class="stars" id="stars" role="group" aria-label="Rating"></div>
@@ -107,27 +112,38 @@
       <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Wine note" spellcheck="false"></div>
       <div class="card-side">
         <div class="card-cover" id="cardCover"></div>
-        <button class="txbtn" id="lookupBtn" title="Search Google for this wine (producer, name, vintage)"><svg viewBox="0 0 18 16" width="18" height="16"><circle cx="7.5" cy="7" r="5"/><path d="M11.2 10.7L16 15.5M5 7H10"/></svg>Look up</button>
-        <button class="txbtn" id="clipBtn" title="Copy a shop or importer page’s link, then click: pick the notes and photo to keep"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M7 9.5L11 5.5M8.5 3.5L10 2A3 3 0 0 1 14.5 6.5L13 8M9.5 12.5L8 14A3 3 0 0 1 3.5 9.5L5 8"/></svg>Clip copied link</button>
-        <button class="txbtn inboxbtn" id="inboxBtn" hidden></button>
-        <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 18 16" width="18" height="16"><circle cx="7.5" cy="7" r="5"/><path d="M11.2 10.7L16 15.5"/></svg><span id="photoLabel">Find photo</span></button>
-        <label class="txbtn sub"><input type="file" accept="image/*" id="photoInput" hidden>or choose a file</label>
-        <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 18 16" width="18" height="16"><path d="M4 1V12H17M1 4H14V15"/></svg>Adjust framing</button>
-        <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M1 4H5L12 12H16M1 12H5L7.5 9.2M10 6.5L12 4H16M13.5 1.5L16 4L13.5 6.5M13.5 9.5L16 12L13.5 14.5"/></svg>Shuffle cover</button>
-        <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 18 16" width="18" height="16"><path d="M4 1H14V15H4Z M7 5H11M7 8H11M7 11H9.5"/></svg>Info sheet</button>
-        <div class="hues" id="hues" role="group" aria-label="Wine color"></div>
-        <dl class="keys" aria-label="Shortcuts">
-          <kbd>#</kbd><span><i class="sw" style="background:#FFDDB0"></i>grapes</span>
-          <kbd>@</kbd><span><i class="sw" style="background:#CDE6FF"></i>region, country</span>
-          <kbd>~</kbd><span><i class="sw" style="background:#D7F25B"></i>your tasting</span>
-          <kbd>&gt;</kbd><span><i class="sw" style="background:#FFD3DC"></i>who it’s for</span>
-          <kbd>-</kbd><span>list</span>
-          <kbd>by</kbd><span>producer, line 2</span>
-          <kbd>⌘⇧P</kbd><span>selection → producer</span>
-          <kbd>⌘⇧H</kbd><span>highlight, again to change color</span>
-          <kbd>⌘Z</kbd><span>undo</span>
-          <kbd>Esc</kbd><span>close</span>
+        <div class="cs-group" aria-label="Photo">
+          <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11.5L5.5 7.5L9 11L11 9L14.5 12.5"/><circle cx="11" cy="6" r="1.2"/></svg><span id="photoLabel">Find photo</span></button>
+          <label class="txbtn" title="Use a photo from this computer"><input type="file" accept="image/*" id="photoInput" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 10.5V1.5M4.5 5L8 1.5L11.5 5M1.5 9.5V14.5H14.5V9.5"/></svg>Choose file</label>
+          <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 1V12H15M1 4H12V15"/></svg>Adjust framing</button>
+          <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 4H4.5L11 12H14.5M1 12H4.5L6.8 9.2M9.2 6.8L11 4H14.5M12.5 2L14.5 4L12.5 6M12.5 10L14.5 12L12.5 14"/></svg>Shuffle cover</button>
+        </div>
+        <div class="cs-group" aria-label="Research">
+          <button class="txbtn" id="lookupBtn" title="Search Google for this wine (producer, name, vintage)"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="6.5" cy="6.5" r="5"/><path d="M10.2 10.2L14.8 14.8"/></svg>Look up</button>
+          <button class="txbtn" id="clipBtn" title="Copy a shop or importer page’s link, then click: pick the notes and photo to keep"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M6.5 9.5L9.5 6.5M7.5 3.5L9 2A3 3 0 0 1 14 6.9L12.5 8.5M8.5 12.5L7 14A3 3 0 0 1 2 9.1L3.5 7.5"/></svg>Clip copied link</button>
+          <button class="txbtn inboxbtn" id="inboxBtn" hidden></button>
+        </div>
+        <div class="cs-group" aria-label="Share">
+          <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 1.5H13V14.5H3Z M5.8 5H10.2M5.8 8H10.2M5.8 11H8.5"/></svg>Info sheet</button>
+        </div>
+        <div class="cs-group"><div class="hues" id="hues" role="group" aria-label="Style"></div></div>
+        <details class="keys-wrap"><summary>Marks and shortcuts</summary>
+        <dl class="keys" aria-label="Typing marks and shortcuts">
+          <kbd>#</kbd><span><i class="sw" style="background:#FFDDB0"></i>Grapes</span>
+          <kbd>@</kbd><span><i class="sw" style="background:#CDE6FF"></i>Region, country</span>
+          <kbd>~</kbd><span><i class="sw" style="background:#D7F25B"></i>Tasting</span>
+          <kbd>&gt;</kbd><span><i class="sw" style="background:#FFD3DC"></i>Who it’s for</span>
+          <kbd>+</kbd><span><i class="sw" style="background:#E2DBFF"></i>Notes for the sheet</span>
+          <kbd>%</kbd><span><i class="sw" style="background:#D3EFDD"></i>Drank at (place, date)</span>
+          <kbd>by</kbd><span>Producer (line 2)</span>
+          <kbd>-</kbd><span>List</span>
+          <kbd>---</kbd><span>Divider</span>
+          <kbd class="k2">⌘⇧H</kbd><span>Highlight; again to change color</span>
+          <kbd class="k2">⌘⇧P</kbd><span>Selection becomes producer</span>
+          <kbd class="k2">⌘Z</kbd><span>Undo</span>
+          <kbd>/</kbd><span>At the start of a line: pick a mark</span>
         </dl>
+        </details>
       </div>
     </div>
   </section>
@@ -141,6 +157,7 @@
       <button class="tx" data-side="grapes">Grapes</button>
       <button class="tx" data-side="regions">Regions</button>
       <button class="tx" data-side="producers">Producers</button>
+      <button class="tx" data-side="places">Places</button>
     </div>
     <input id="tagQ" class="tagq" placeholder="Filter tags" aria-label="Filter tags" spellcheck="false">
     <div class="tags" id="tags"></div>
@@ -171,34 +188,64 @@
       <div class="pop-actions"><button class="primary" id="frDone">Done</button><button class="secondary" id="frAuto">Back to automatic</button><button class="link" id="frCancel">Cancel</button></div>
     </div>
   </div>
-  <div class="clip" id="clip" role="dialog" aria-label="Clip from a page" hidden>
-    <div class="cl-box">
-      <div class="cl-head"><b id="clSite"></b><span id="clTitle"></span></div>
+  <div class="tidy dlg" id="tidy" role="dialog" aria-label="Tidy imported notes" hidden>
+    <div class="td-box dlg-box">
+      <div class="dlg-head"><b>Tidy imported notes</b><span class="dlg-sub" id="tdCount"></span><button class="link" id="tdClose">Close</button></div>
+      <div class="td-wine" id="tdWine"></div>
+      <div class="td-cols"><div><h4>Now</h4><div class="td-text" id="tdBefore"></div></div><div><h4>Tidied</h4><div class="td-text" id="tdAfter"></div></div></div>
+      <div class="td-actions dlg-foot">
+        <button class="primary" id="tdYes">Use tidied <kbd>↩</kbd></button>
+        <button class="secondary" id="tdNo">Keep as is <kbd>S</kbd></button>
+        <button class="link" id="tdAll"></button>
+      </div>
+    </div>
+  </div>
+  <div class="clip dlg" id="clip" role="dialog" aria-label="Clip from a page" hidden>
+    <div class="cl-box dlg-box">
+      <div class="dlg-head"><b id="clSite"></b><span class="dlg-sub" id="clTitle"></span><button class="link" id="clCancel">Close</button></div>
       <div class="cl-wait" id="clWait">Reading the page…</div>
       <div class="cl-body" id="clBody" hidden>
         <div class="cl-imgs" id="clImgs"></div>
         <div class="cl-tools"><span id="clCount"></span><button class="link" id="clAll">Select all</button><button class="link" id="clNone">None</button></div>
         <div class="cl-paras" id="clParas"></div>
       </div>
-      <div class="cl-actions">
+      <div class="cl-actions dlg-foot">
         <button class="primary" id="clAdd" disabled>Add to note</button>
         <button class="secondary" id="clLink">Just add the link</button>
-        <button class="link" id="clCancel">Cancel</button>
       </div>
     </div>
   </div>
-  <div class="sheetv" id="sheetv" role="dialog" aria-label="Info sheet" hidden>
-    <div class="sv-box">
+  <div class="sheetv dlg" id="sheetv" role="dialog" aria-label="Info sheet" hidden>
+    <div class="sv-box dlg-box">
+      <div class="dlg-head"><b id="svTitle">Info sheet</b><span class="dlg-sub" id="svSub"></span><button class="link" id="svClose">Close</button></div>
       <div class="sv-mode" id="svMode" role="group" aria-label="What to include"><button data-mode="short" aria-pressed="true">Short</button><button data-mode="full" aria-pressed="false">Full note</button></div>
       <p class="sv-hint" id="svHint" hidden></p>
       <div class="sv-scroll"><img id="svImg" alt="Info sheet preview"></div>
-      <div class="sv-actions">
+      <div class="sv-actions dlg-foot">
         <button class="primary" id="svShare" hidden>Share</button>
         <button class="primary" id="svCopy" hidden>Copy</button>
         <button class="secondary" id="svSave">Save JPG</button>
-        <button class="link" id="svClose">Close</button>
       </div>
     </div>
+  </div>
+  <div class="mk" id="mk" role="listbox" hidden></div>
+  <div class="batch dlg" id="batch" role="dialog" aria-label="Tasting sheet" hidden>
+    <div class="bt-box dlg-box">
+      <div class="dlg-head"><b>Tasting sheet</b><span class="dlg-sub">Pick the wines to send together</span><button class="link" id="btClose">Close</button></div>
+      <div class="bt-tools"><input id="btQ" type="search" placeholder="Find a wine" autocomplete="off"><button class="link" id="btToday">Today’s</button><button class="link" id="btNone">None</button></div>
+      <div class="bt-list" id="btList"></div>
+      <div class="dlg-foot"><button class="primary" id="btGo" disabled>Make sheet</button><span class="bt-n" id="btN"></span></div>
+    </div>
+  </div>
+  <div class="menu" id="menu" role="menu" hidden>
+    <button role="menuitem" data-m="gaps">Fill gaps <kbd>⌘G</kbd></button>
+    <button role="menuitem" data-m="tidy">Tidy imported notes<span id="mTidyN"></span></button>
+    <button role="menuitem" data-m="batch">Tasting sheet…</button>
+    <span class="menu-rule"></span>
+    <button role="menuitem" data-m="pdf">Export PDF…</button>
+    <button role="menuitem" data-m="backups">Backups…</button>
+    <span class="menu-rule mac-only"></span>
+    <button role="menuitem" data-m="bookmark" class="mac-only">Clip to VINDEX bookmark…</button>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </div>

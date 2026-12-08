@@ -208,7 +208,8 @@
         const paragraphs = String(c.body || c.text || c.Body || '').replace(/\r\n?/g, '\n').split(/\n+/).map(x => x.replace(/\s+/g, ' ').trim()).filter(x => x.length > 2).slice(0, 40);
         const images = [];
         if (c.image && /^[\w.\- ]{1,120}$/.test(String(c.image))) { const im = await download(FOLDER + '/inbox/' + c.image, true); if (im) images.push(URL.createObjectURL(im.body)); }
-        out.push({ id: n, url, site, title: String(c.title || c.Title || '').trim(), paragraphs, images, image: c.image || '', fromPhone: true });
+        if (!images.length && Array.isArray(c.images)) c.images.map(String).filter(u => /^https?:\/\//.test(u)).slice(0, 6).forEach(u => images.push(u));   // sent from the Mac's browser bookmark
+        out.push({ id: n, url, site, title: String(c.title || c.Title || '').trim(), paragraphs, images, image: c.image || '', fromPhone: c.source !== 'browser' });
       } catch (e) {}
     }
     return out;

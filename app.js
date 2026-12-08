@@ -36,7 +36,7 @@
   function fromRow(r) {
     return {
       id: r.id, kind: r.kind || 'wine', producer: r.producer || '', title: r.title || (r.producer ? '' : 'Untitled'), vintages: r.vintages || '', color: r.color || '', style: r.style || 'Still',
-      country: r.country || '', region: r.region || '', grapes: r.grapes || '', rating: parseInt(r.rating, 10) || 0, tasting: r.tasting || '',
+      country: r.country || '', region: r.region || '', grapes: r.grapes || '', rating: Math.max(0, Math.min(5, Math.round((parseFloat(r.rating) || 0) * 2) / 2)), tasting: r.tasting || '',
       notes: r.notes || '', notes_html: r.notes_html || '', sources: r.sources || '', image: r.image || '', crop: r.crop || '', band: r.band || '', cover_seed: parseInt(r.cover_seed, 10) || 0,
       added: r.added || '', rated: r.rated || '', updated: r.updated || '', order: parseInt(r.order, 10) || 0, flag: r.flag || ''
     };
@@ -54,7 +54,7 @@
   function fmtDate(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; const now = new Date(); return MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== now.getFullYear() ? ', ' + d.getFullYear() : ''); }
   function clock(t) { const d = new Date(t); let h = d.getHours(); const m = String(d.getMinutes()).padStart(2, '0'); const ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m + ' ' + ap; }
   function dayClock(t) { const d = new Date(t); const same = d.toDateString() === new Date().toDateString(); return (same ? 'Today' : MONTHS[d.getMonth()] + ' ' + d.getDate()) + ', ' + clock(t); }
-  const stars = n => n ? '★'.repeat(n) : '';
+  const stars = n => n ? '★'.repeat(Math.floor(n)) + (n % 1 ? '<span class="half">★</span>' : '') : '';
   const fullName = w => [w.producer, w.title].filter(Boolean).join(' ');
   function photoTag(w, big) {
     const c = String(w.crop || '').split(/\s+/).map(Number);
@@ -67,6 +67,8 @@
 
   // ---------- load ----------
   const ST = window.VXStore;
+  let qT = 0;   // search waits a moment for typing to pause on phones with big catalogs
+  const touch = matchMedia('(pointer: coarse)').matches, narrow = () => matchMedia('(max-width: 760px)').matches;
   function setRows(rows) {
     S.wines = rows.map(fromRow).filter(w => w.kind === 'wine');
     S.byId = {}; S.wines.forEach(w => { S.byId[w.id] = w; });
@@ -80,6 +82,8 @@
       setSave(j.offline ? 'pending' : 'saved', 0);
       if (j.notice) toast(j.notice, null, null, 20000);
       if (j.cached) setTimeout(syncInBackground, 0);   // shown from the phone's copy: now catch up with Dropbox
+      // ask iOS to keep this app's saved catalog even when the phone is low on space
+      if (ST.kind === 'dropbox' && navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
     } catch (e) {
       setSave('error');
       toast(ST.kind === 'local' ? 'Could not reach VINDEX. Try quitting and reopening it.' : 'Could not reach Dropbox: ' + e.message);
@@ -179,7 +183,44 @@
   // ---------- filtering & sorting ----------
   function inColor(w, c) { return c === 'All' || (c === 'Sparkling' ? sparkling(w) : c === 'No color' ? !w.color : w.color === c); }
   function placeKey(w) { return keyOf(w.region || w.country); }
-  function passTags(w) { return S.filters.every(f => f.k === 'g' ? grapesOf(w).some(g => keyOf(g) === f.key) : f.k === 'p' ? keyOf(w.producer) === f.key : placeKey(w) === f.key); }
+  // ---------- drank at: lines starting with % ("% Ten Bells · Dec 4"), many per wine, read from the note ----------
+  const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  function parseDay(s) {
+    s = String(s || '').trim().toLowerCase().replace(/\.$/, ''); if (!s) return null;
+    const now = new Date(); let y = null, m = null, d = null, x;
+    if (s === 'today' || s === 'tonight') return iso(now);
+    if (s === 'yesterday' || s === 'last night') { const t = new Date(now); t.setDate(t.getDate() - 1); return iso(t); }
+    if ((x = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) { y = +x[1]; m = +x[2]; d = +x[3]; }
+    else if ((x = s.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/))) { m = +x[1]; d = +x[2]; if (x[3]) y = +x[3] < 100 ? 2000 + +x[3] : +x[3]; }
+    else if ((x = s.match(/^([a-z]{3})[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s*(\d{4}))?$/)) && MON.indexOf(x[1]) >= 0) { m = MON.indexOf(x[1]) + 1; d = +x[2]; if (x[3]) y = +x[3]; }
+    else return null;
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    if (!y) { y = now.getFullYear(); if (new Date(y, m - 1, d) > now) y--; }   // no year: the most recent one
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+  const iso = t => t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+  function dayLabel(isoDay) {
+    if (!isoDay) return ''; const [y, m, d] = isoDay.split('-').map(Number);
+    return MON[m - 1].replace(/^./, c => c.toUpperCase()) + ' ' + d + (y !== new Date().getFullYear() ? ', ' + y : '');
+  }
+  // "% Ten Bells · Dec 4", "% Ten Bells, 12/4", "% Ten Bells" -> { place, day }
+  function parseDrank(line) {
+    let t = String(line || '').replace(/^%\s*/, '').trim(), day = null;
+    const parts = t.split(/\s*[·•|]\s*|,\s*/);
+    if (parts.length > 1 && (day = parseDay(parts[parts.length - 1]))) t = parts.slice(0, -1).join(', ');
+    else { const m = t.match(/\s(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{4}-\d{2}-\d{2})$/); if (m && (day = parseDay(m[1]))) t = t.slice(0, m.index); }
+    return { place: t.trim(), day };
+  }
+  const drankCache = new Map();
+  function drankOf(w) {
+    const k = w.notes || ''; let v = drankCache.get(k);
+    if (!v) { v = k.split('\n').filter(l => l.trim()[0] === '%').map(parseDrank).filter(x => x.place); drankCache.set(k, v); if (drankCache.size > 2000) drankCache.clear(); }
+    return v;
+  }
+  // list rows: where and when you last drank it
+  const dk = w => { const x = lastDrank(w); return x ? '<span class="dk">at ' + esc(x.place) + (x.day ? ' · ' + esc(dayLabel(x.day)) : '') + '</span>' : ''; };
+  const lastDrank = w => drankOf(w).slice().sort((a, b) => (b.day || '').localeCompare(a.day || ''))[0];
+  function passTags(w) { return S.filters.every(f => f.k === 'g' ? grapesOf(w).some(g => keyOf(g) === f.key) : f.k === 'p' ? keyOf(w.producer) === f.key : f.k === 'd' ? drankOf(w).some(x => keyOf(x.place) === f.key) : placeKey(w) === f.key); }
   function withinPeriod(w) {
     if (!S.period) return true;
     const when = w.rated || w.added;
@@ -190,7 +231,7 @@
   function shown() {
     const toks = fold(S.q).split(/\s+/).filter(Boolean);
     let list = S.wines.filter(w => inColor(w, S.color) && passTags(w));
-    if (toks.length) list = list.filter(w => { const h = fold([w.producer, w.title, w.vintages, w.region, w.country, w.grapes, w.notes.slice(0, 600)].join(' ')); return toks.every(t => h.indexOf(t) >= 0); });
+    if (toks.length) list = list.filter(w => { const h = fold([w.producer, w.title, w.vintages, w.region, w.country, w.grapes, drankOf(w).map(x => x.place).join(' '), w.notes.slice(0, 600)].join(' ')); return toks.every(t => h.indexOf(t) >= 0); });
     if (S.sort === 'rating') list = list.filter(w => w.rating > 0 && withinPeriod(w));
     const byDate = (a, b) => (a.added || '').localeCompare(b.added || '') || (b.order - a.order);
     const cmp = S.sort === 'name' ? (a, b) => (fullName(a).localeCompare(fullName(b), undefined, { sensitivity: 'base' }) || a.title.localeCompare(b.title)) * S.dir
@@ -256,9 +297,9 @@
       const exact = S.wines.some(w => fold(w.title) === t || fold(fullName(w)) === t);
       h += '<span class="hint">' + (exact || one ? 'Enter opens this wine. Cmd+Enter adds it as a new one.' : 'Enter adds “' + esc(S.q.trim()) + '” as a new wine.') + '</span>';
     }
-    h += S.filters.map((f, i) => '<button class="chip" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(f.label) + '">' + (f.k === 'g' ? '#' : f.k === 'p' ? 'by ' : '@') + esc(f.label) + X10 + '</button>').join('');
+    h += S.filters.map((f, i) => '<button class="chip" data-unfilter="' + i + '" aria-label="Remove filter ' + esc(f.label) + '">' + (f.k === 'g' ? '#' : f.k === 'p' ? 'by ' : f.k === 'd' ? 'at ' : '@') + esc(f.label) + X10 + '</button>').join('');
     const missing = S.wines.filter(w => w.kind === 'wine' && GAPS.some(g => g.miss(w))).length;
-    if (missing) h += '<button class="tx gapsBtn' + (S.gaps ? ' on' : '') + '" id="gapsBtn" aria-pressed="' + S.gaps + '">Fill gaps<span class="n">' + missing + '</span></button>';
+    S.missing = missing;   // Fill gaps lives in the More menu now
     $('#tabs').innerHTML = h;
   }
   function tileHTML(w) {
@@ -276,13 +317,13 @@
       order.sort((a, b) => (a === 'No region yet') - (b === 'No region yet') || a.localeCompare(b));
       return '<div class="l-region">' + order.map(k => '<section><h3>' + esc(k) + '<span>' + g[k].length + '</span></h3>' + g[k].map(w =>
         '<button class="row" data-open="' + w.id + '"><span class="cdot" style="background:' + barColor(w) + '"></span>' +
-        '<span style="min-width:0"><span class="t1">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + '</span><span class="t2">' + esc(grapesOf(w).join(', ') || ' ') + '</span></span>' +
+        '<span style="min-width:0"><span class="t1">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + dk(w) + '</span><span class="t2">' + esc(grapesOf(w).join(', ') || ' ') + '</span></span>' +
         '<span class="rt"><span>' + esc(w.vintages) + (w.rating ? ' <span class="mini-stars">' + stars(w.rating) + '</span>' : '') + '</span><span style="color:var(--mut)">' + esc(w.added ? fmtDate(w.added) : '') + '</span></span></button>').join('') + '</section>').join('') + '</div>';
     }
     if (S.lstyle === 'preview') {
       const pid = S.pv && list.some(w => w.id === S.pv) ? S.pv : (list[0] && list[0].id);
       const p = S.byId[pid];
-      const rows = list.map(w => '<button class="row' + (w.id === pid ? ' sel' : '') + '" data-open="' + w.id + '" data-pv="' + w.id + '"><span class="cdot" style="background:' + barColor(w) + '"></span><span class="t1">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + '</span><span class="t2">' + esc(firstVintage(w)) + '</span><span class="t2">' + esc(place(w)) + '</span><span class="t3">' + (w.rating ? '<span class="mini-stars">' + stars(w.rating) + '</span>' : esc(w.added ? fmtDate(w.added) : '')) + '</span></button>').join('');
+      const rows = list.map(w => '<button class="row' + (w.id === pid ? ' sel' : '') + '" data-open="' + w.id + '" data-pv="' + w.id + '"><span class="cdot" style="background:' + barColor(w) + '"></span><span class="t1">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + dk(w) + '</span><span class="t2">' + esc(firstVintage(w)) + '</span><span class="t2">' + esc(place(w)) + '</span><span class="t3">' + (w.rating ? '<span class="mini-stars">' + stars(w.rating) + '</span>' : esc(w.added ? fmtDate(w.added) : '')) + '</span></button>').join('');
       let pv = '';
       if (p) {
         const body = (p.notes || '').replace(/^\s*[#@~].*$/gm, '').replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim();
@@ -293,7 +334,7 @@
       }
       return '<div class="l-preview"><div class="rows">' + rows + '</div>' + pv + '</div>';
     }
-    return '<div class="l-type">' + list.map(w => '<button class="row" data-open="' + w.id + '"><span class="mini">' + window.coverArt(artOpts(w, false)) + '</span><span class="nm">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + '</span><span class="mt"><span class="dt">' + (w.added ? esc(fmtDate(w.added)) : 'Notes import') + '</span><span class="a">' +
+    return '<div class="l-type">' + list.map(w => '<button class="row" data-open="' + w.id + '"><span class="mini">' + window.coverArt(artOpts(w, false)) + '</span><span class="nm">' + (w.producer ? '<span class="pr">' + esc(w.producer) + '</span>' : '') + esc(w.title) + dk(w) + '</span><span class="mt"><span class="dt">' + (w.added ? esc(fmtDate(w.added)) : 'Notes import') + '</span><span class="a">' +
       esc([w.vintages, w.color, sparkling(w) ? 'Sparkling' : ''].filter(Boolean).join('  ') || ' ') + (w.rating ? ' <span class="mini-stars">' + stars(w.rating) + '</span>' : '') + '</span><span class="b">' + esc(place(w)) + '</span></span></button>').join('') + '</div>';
   }
 
@@ -360,26 +401,26 @@
     $$('[data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === S.side));
     const counts = {};
     S.wines.filter(w => inColor(w, S.color)).forEach(w => {
-      const xs = S.side === 'grapes' ? grapesOf(w) : S.side === 'producers' ? [w.producer].filter(Boolean) : [w.region || w.country].filter(Boolean);
+      const xs = S.side === 'grapes' ? grapesOf(w) : S.side === 'producers' ? [w.producer].filter(Boolean) : S.side === 'places' ? Array.from(new Set(drankOf(w).map(x => x.place))) : [w.region || w.country].filter(Boolean);
       xs.forEach(x => { const k = keyOf(x); if (!k) return; counts[k] = counts[k] || { label: x, n: 0 }; counts[k].n++; });
     });
     let tags = Object.keys(counts).map(k => Object.assign({ key: k }, counts[k])).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
     const q = fold(S.tagQ.trim());
     if (q) tags = tags.filter(t => fold(t.label).indexOf(q) >= 0);
     const max = tags.reduce((m, t) => Math.max(m, t.n), 1);
-    const fk = S.side === 'grapes' ? 'g' : S.side === 'producers' ? 'p' : 'r';
+    const fk = S.side === 'grapes' ? 'g' : S.side === 'producers' ? 'p' : S.side === 'places' ? 'd' : 'r';
     const limit = S.showAll || q ? tags.length : 14;
     $('#tags').innerHTML = tags.slice(0, limit).map(t => {
       const on = S.filters.some(f => f.k === fk && f.key === t.key);
       return '<button class="tag' + (on ? ' on' : '') + '" data-tag="' + esc(t.key) + '" data-label="' + esc(t.label) + '" aria-pressed="' + on + '"><span class="nm">' + esc(t.label) + '</span><span class="bw"><span class="bf" style="width:' + Math.round(100 * t.n / max) + '%"></span></span><span class="c">' + t.n + '</span></button>';
     }).join('') + (!q && tags.length > 14 ? '<button class="link" id="moreTags" style="margin:8px 8px 0">' + (S.showAll ? 'Show top 14' : 'Show all ' + tags.length) + '</button>' : '') +
-      (!tags.length ? '<p style="font-size:13px;color:var(--mut);margin:8px">' + (S.side === 'producers' ? 'No producers yet. In a wine, put “by” and the producer on the line under the name.' : 'No ' + S.side + ' yet. Add them in a wine with # or @.') + '</p>' : '');
+      (!tags.length ? '<p style="font-size:13px;color:var(--mut);margin:8px">' + (S.side === 'producers' ? 'No producers yet. In a wine, put “by” and the producer on the line under the name.' : S.side === 'places' ? 'No places yet. In a wine, start a line with % and where you drank it: % Ten Bells.' : 'No ' + S.side + ' yet. Add them in a wine with # or @.') + '</p>' : '');
   }
 
   // ---------- the card / editor ----------
   const ed = $('#ed'), card = $('#card');
   const BY = /^by\s+/i;
-  function lineType(t, i) { if (i === 0) return 'title'; if (i === 1 && /^by\s/i.test(t)) return 'producer'; if (/^https?:\/\//i.test(t)) return 'link'; if (t[0] === '#') return 'grape'; if (t[0] === '~') return 'taste'; if (t[0] === '>') return 'who'; if (t[0] === '@') return 'region'; return 'text'; }
+  function lineType(t, i) { if (i === 0) return 'title'; if (i === 1 && /^by\s/i.test(t)) return 'producer'; if (/^https?:\/\//i.test(t)) return 'link'; if (t[0] === '#') return 'grape'; if (t[0] === '~') return 'taste'; if (t[0] === '>') return 'who'; if (t[0] === '+') return 'sheet'; if (t[0] === '%') return 'drank'; if (t[0] === '@') return 'region'; if (/^(-{3,}|—{2,}|_{3,})$/.test(t.trim())) return 'rule'; return 'text'; }
   function tagBlocks() {
     const isBlock = n => n.nodeType === 1 && /^(DIV|P)$/.test(n.nodeName);
     const lead = [];
@@ -389,7 +430,13 @@
       const d = document.createElement('div'); ed.insertBefore(d, lead[0]); lead.forEach(n => d.appendChild(n));
       try { if (an && an !== ed && d.contains(an)) sel.collapse(an, ao); } catch (e) {}
     }
-    return Array.from(ed.children).map((b, i) => { const t = (b.textContent || '').trim(); const ty = lineType(t, i); if (b.getAttribute('data-t') !== ty) b.setAttribute('data-t', ty); return t; });
+    return Array.from(ed.children).map((b, i) => {
+      const t = (b.textContent || '').trim(), ty = lineType(t, i);
+      if (b.getAttribute('data-t') !== ty) b.setAttribute('data-t', ty);
+      if (ty === 'link') { let h = ''; try { h = new URL(t).hostname.replace(/^www\./, ''); } catch (e) {} if (b.getAttribute('data-host') !== h) b.setAttribute('data-host', h); }
+      else if (b.hasAttribute('data-host')) b.removeAttribute('data-host');
+      return t;
+    });
   }
   function htmlFor(w) {
     const L = [esc(w.title + (w.vintages ? ' ' + w.vintages : ''))];
@@ -457,7 +504,7 @@
     edited();
   }
   // ---- lists, paragraph styles, highlight colours ----
-  const HL = ['#D7F25B', '#CDE6FF', '#FFDDB0', '#FFD3DC']; // tasting, region, grapes, who it's for
+  const HL = ['#D7F25B', '#CDE6FF', '#FFDDB0', '#FFD3DC', '#E2DBFF']; // tasting, region, grapes, who it's for, notes for the sheet
   const DASH = /^\s*[-–—•]\s+/;
   const isNote = b => !/^(title|producer)$/.test(b.getAttribute('data-t') || '');
   function blockOf(node) { while (node && node.parentNode !== ed) node = node.parentNode; return node && node.parentNode === ed ? node : null; }
@@ -487,6 +534,17 @@
     closePmenu(); edited();
   }
   let hlCycle = { at: 0, key: '', i: -1 };
+  // A divider: a line of "---" (shown as a rule), with the caret on a fresh line below it.
+  function insertDivider() {
+    const sel = window.getSelection(); let b = sel && sel.anchorNode ? blockOf(sel.anchorNode) : null;
+    if (!b || b.parentNode !== ed) b = ed.lastElementChild;
+    const rule = document.createElement('div'); rule.textContent = '---';
+    const next = document.createElement('div'); next.innerHTML = '<br>';
+    if (b && !(b.textContent || '').trim() && b !== ed.firstElementChild) { b.replaceWith(rule); } else if (b) b.after(rule); else ed.appendChild(rule);
+    rule.after(next);
+    const r = document.createRange(); r.selectNodeContents(next); r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+    edited();
+  }
   function cycleHighlight() {
     const sel = window.getSelection(); if (!sel || sel.isCollapsed) return;
     const key = sel.toString(), again = hlCycle.key === key && Date.now() - hlCycle.at < 6000;
@@ -509,11 +567,63 @@
     $('#photoLabel').textContent = w.image ? 'Find another photo' : 'Find photo';
     $('#shuffleBtn').hidden = !!w.image;
     $('#frameBtn').hidden = !w.image;
-    $('#hues').innerHTML = HUES.map(h => '<button class="hue' + (w.color === h ? ' on' : '') + '" data-hue="' + esc(h) + '" style="background:' + DOT[h] + '" title="' + esc(h) + '" aria-label="Color: ' + esc(h) + '" aria-pressed="' + (w.color === h) + '"></button>').join('') +
+    $('#hues').innerHTML = HUES.map(h => '<button class="hue' + (w.color === h ? ' on' : '') + '" data-hue="' + esc(h) + '" style="background:' + DOT[h] + '" title="' + esc(h) + '" aria-label="' + esc(h) + '" aria-pressed="' + (w.color === h) + '"></button>').join('') +
       '<button class="hue fizz' + (sparkling(w) ? ' on' : '') + '" data-fizz="1" title="Sparkling" aria-label="Sparkling" aria-pressed="' + sparkling(w) + '"><svg viewBox="0 0 14 14"><circle cx="4" cy="9" r="2"/><circle cx="9" cy="5" r="2.4"/><circle cx="10" cy="11" r="1.4"/></svg></button>';
-    $('#stars').innerHTML = [1, 2, 3, 4, 5].map(i => '<button class="star' + (i <= w.rating ? ' on' : '') + '" data-star="' + i + '" aria-label="' + i + (i === 1 ? ' star' : ' stars') + '" aria-pressed="' + (i <= w.rating) + '" title="' + (i === w.rating ? 'Clear rating' : i + (i === 1 ? ' star' : ' stars')) + '">' + STAR + '</button>').join('');
+    renderStars(w.rating);
     $('#entered').textContent = w.added ? 'Added ' + fmtDate(w.added) : 'From your Notes import';
   }
+  // ---------- rating, in half stars ----------
+  // The whole row is one control: as you move along it, it shows (in lime) the half or full star you'd get,
+  // so there's no aiming for a half. Click to set it; click the same value again to clear. Arrow keys step by ½.
+  const half = v => (v % 1 ? Math.floor(v) + '½' : String(v));
+  function renderStars(v) {
+    $('#stars').innerHTML = [1, 2, 3, 4, 5].map(i => '<button class="star" data-s="' + i + '" tabindex="' + (i === 1 ? 0 : -1) + '" aria-label="' + i + (i === 1 ? ' star' : ' stars') + '"><span class="st-o">' + STAR + '</span><span class="st-f">' + STAR + '</span></button>').join('');
+    paintStars(v, false);
+  }
+  function paintStars(v, hot) {
+    const row = $('#stars');
+    row.classList.toggle('hot', !!hot);
+    $$('.star', row).forEach((b, k) => { const i = k + 1, f = v >= i ? 0 : v >= i - 0.5 ? 50 : 100; b.querySelector('.st-f').style.clipPath = 'inset(0 ' + f + '% 0 0)'; });
+    const w = S.byId[S.open], cur = w ? w.rating : 0;
+    row.title = hot ? (v === cur ? 'Click to clear the rating' : half(v) + (v === 1 ? ' star' : ' stars')) : cur ? 'Rated ' + half(cur) + '. Click a star to change; the left half of a star gives a half.' : 'Rate it: the left half of a star gives a half star.';
+    row.setAttribute('aria-label', 'Rating: ' + (cur ? half(cur) + ' of 5' : 'none'));
+  }
+  function starAt(e) {
+    const b = e.target.closest('.star'); if (!b) return 0;
+    const r = b.getBoundingClientRect(), i = +b.dataset.s;
+    return e.clientX < r.left + r.width / 2 ? i - 0.5 : i;
+  }
+  function setRating(v) {
+    const w = S.byId[S.open]; if (!w) return;
+    w.rating = Math.max(0, Math.min(5, v)); w.rated = w.rating ? new Date().toISOString() : '';
+    S.changed = true; markDirty(w); renderStars(w.rating); refreshBehind();
+  }
+  (function () {
+    const row = $('#stars'); let dragging = false;
+    row.addEventListener('pointermove', e => { const v = starAt(e); if (v) paintStars(v, true); });
+    row.addEventListener('pointerleave', () => { if (!dragging) { const w = S.byId[S.open]; paintStars(w ? w.rating : 0, false); } });
+    row.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { dragging = true; row.setPointerCapture(e.pointerId); const v = starAt(e); if (v) paintStars(v, true); } });
+    row.addEventListener('pointerup', e => {
+      if (!dragging) return; dragging = false;
+      const t = document.elementFromPoint(e.clientX, e.clientY), v = t && t.closest('#stars') ? starAt({ target: t, clientX: e.clientX }) : 0;
+      const w = S.byId[S.open]; if (v) setRating(w && w.rating === v ? 0 : v); else paintStars(w ? w.rating : 0, false);
+      row.dataset.touched = '1';
+    });
+    row.addEventListener('click', e => {
+      if (row.dataset.touched) { delete row.dataset.touched; return; }   // a touch already set it
+      const w = S.byId[S.open]; if (!w) return;
+      const v = e.detail === 0 ? +((e.target.closest('.star') || {}).dataset || {}).s || 0 : starAt(e);   // keyboard: whole star
+      if (v) setRating(w.rating === v ? 0 : v);
+    });
+    row.addEventListener('keydown', e => {
+      const w = S.byId[S.open]; if (!w) return;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { e.preventDefault(); setRating(Math.min(5, w.rating + 0.5)); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { e.preventDefault(); setRating(Math.max(0, w.rating - 0.5)); }
+      else if (e.key === 'Backspace' || e.key === 'Delete' || e.key === '0') { e.preventDefault(); setRating(0); }
+      else return;
+      const b = $$('.star', row)[Math.max(0, Math.ceil(w.rating) - 1)]; if (b) b.focus();
+    });
+  })();
   function clipFrom(el) {
     const c = card.getBoundingClientRect();
     if (!el) return 'inset(0 100% 100% 0)';
@@ -578,6 +688,7 @@
   function closeCard(instant) {
     const id = S.open; if (!id) return;
     const w = S.byId[id];
+    if (w && Array.from(ed.children).map(dateDrank).some(Boolean)) { readEditor(w); S.changed = true; markDirty(w); }
     S.open = null;
     if (S.changed) {
       if (w && S.before && S.before !== JSON.stringify(toRow(w))) pushUndo({ kind: 'edit', id, before: JSON.parse(S.before), label: fullName(w) });
@@ -605,7 +716,7 @@
     box.innerHTML = (p.producer ? '<span class="pk">by</span><span class="pp">' + esc(p.producer) + '</span>' : '') +
       '<span class="pn">' + esc(p.title || 'Untitled') + '</span>' +
       p.grapes.map(g => '<span class="pg">' + esc(g) + '</span>').join('') +
-      (style ? '<span class="ps">' + (p.color ? '<i class="pdot" style="background:' + ({ Red: '#7A1F2B', White: '#E2CF7A', Orange: '#D9822B', 'Rosé': '#EE9AA8' }[p.color] || 'transparent') + '"></i>' : '') + esc(style) + '</span>' : '') +
+      (style ? '<span class="ps">' + (p.color ? '<i class="pdot" style="background:' + (window.VX_STYLE[p.color] || 'transparent') + '"></i>' : '') + esc(style) + '</span>' : '') +
       (p.vintage ? '<span class="pv">' + esc(p.vintage) + '</span>' : '') +
       '<span class="ph">↩ adds it like this · ⌥↩ adds it as typed</span>';
     box.hidden = false;
@@ -639,6 +750,15 @@
       tagBlocks(); readEditor(w); markDirty(w);
       try { const r = document.createRange(); r.selectNodeContents(ed.lastElementChild); r.collapse(true); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }, 80);
   }
+  // Label first (phone): take the photo, a new wine opens with it as the cover and its name ready to type over.
+  $('#snapInput').addEventListener('change', async e => {
+    const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+    addWine('New wine', true);
+    await new Promise(ok => setTimeout(ok, 150));
+    await setPhoto(f);
+    try { const first = ed.firstElementChild, r = document.createRange(); r.selectNodeContents(first); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ed.focus(); } catch (err) {}
+    toast('Photo saved. Type the wine’s name over “New wine”.');
+  });
   async function setPhoto(file) {
     const w = S.byId[S.open] || S.byId[S.gap]; if (!w || !file || !/^image\//.test(file.type)) return;
     try {
@@ -697,26 +817,34 @@
   // ---------- info sheet: one wine as a JPG for the team ----------
   const SV = { blob: null, url: '', name: '', w: null };
   const fileName = w => ([w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, ' ').trim() || 'Wine') + '.jpg';
-  async function openSheet(w) {
-    if (!window.VXSheet) return;
-    const box = $('#sheetv'); box.hidden = false; box.classList.add('busy');
-    $('#svImg').removeAttribute('src');
+  const today = () => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  async function sheetFor(w, extra) {
     const art = window.coverArt(Object.assign(artOpts(w), { photo: '' }));
     const artBg = (art.match(/data-bg="([^"]+)"/) || [])[1] || '';
     let photo = '';
     if (w.image) { try { photo = await ST.imageURL(w.image, false); } catch (e) {} }
     const band = window.bandColors(photo ? String(w.band || '').split(/\s+/)[0] : artBg);
+    return window.VXSheet.render(Object.assign({ wine: w, short: !!S.sheetShort, photo, art: (art.match(/<svg[\s\S]*<\/svg>/) || [''])[0], artBg, band,
+      hue: w.color, fizz: sparkling(w), place: place(w), grapes: grapesOf(w).join(', '), vintage: w.vintages || '', date: today() }, extra || {}));
+  }
+  // one wine (w), or a tasting sheet of several (ids)
+  async function openSheet(w, ids) {
+    if (!window.VXSheet) return;
+    const box = $('#sheetv'); box.hidden = false; box.classList.add('busy');
+    $('#svImg').removeAttribute('src');
+    $('#svTitle').textContent = ids ? 'Tasting sheet' : 'Info sheet';
+    $('#svSub').textContent = ids ? ids.length + (ids.length === 1 ? ' wine' : ' wines') : fullName(w);
     try {
-      const r = await window.VXSheet.render({ wine: w, short: !!S.sheetShort, photo, art: (art.match(/<svg[\s\S]*<\/svg>/) || [''])[0], artBg, band,
-        hue: w.color, fizz: sparkling(w), place: place(w), grapes: grapesOf(w).join(', '), vintage: w.vintages || '',
-        date: new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) });
+      let r;
+      if (ids) { const rs = []; for (const id of ids) { const x = S.byId[id]; if (x) rs.push(await sheetFor(x, { noFooter: true })); } r = await window.VXSheet.stack(rs, { title: 'Tasting', date: today() }); }
+      else r = await sheetFor(w);
       if (SV.url) URL.revokeObjectURL(SV.url);
-      SV.blob = r.jpg; SV.png = r.png; SV.url = URL.createObjectURL(r.jpg); SV.name = fileName(w); SV.w = w;
+      SV.blob = r.jpg; SV.png = r.png; SV.url = URL.createObjectURL(r.jpg); SV.name = ids ? 'Tasting ' + today().replace(',', '') + '.jpg' : fileName(w); SV.w = w; SV.batch = ids || null;
       $('#svImg').src = SV.url;
       $$('#svMode button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.mode === 'short') === !!S.sheetShort)));
       const hint = $('#svHint');
       hint.hidden = !(S.sheetShort && !r.marked);
-      hint.textContent = 'Nothing marked for the team yet. Start a line with ~ for tasting or > for who it’s for, or highlight text lime (tasting) or pink (who it’s for).';
+      hint.textContent = 'Nothing marked for the team yet. Start a line with ~ (tasting), > (who it’s for) or + (notes), or highlight text lime, pink or lilac.';
       const file = new File([r.jpg], SV.name, { type: 'image/jpeg' });
       $('#svShare').hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
       $('#svCopy').hidden = !$('#svShare').hidden || !(ST.copySheet || (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write));
@@ -778,7 +906,7 @@
     $('#svCopy').addEventListener('click', () => sheetAction('copy'));
     $('#svSave').addEventListener('click', () => sheetAction('save'));
     $('#svClose').addEventListener('click', closeSheet);
-    $('#svMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !SV.w) return; S.sheetShort = b.dataset.mode === 'short'; prefs(); openSheet(SV.w); });
+    $('#svMode').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || (!SV.w && !SV.batch)) return; S.sheetShort = b.dataset.mode === 'short'; prefs(); openSheet(SV.w, SV.batch); });
     $('#sheetv').addEventListener('mousedown', e => { if (e.target.id === 'sheetv') closeSheet(); });
     $('#sheetv').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSheet(); } });
     $('#frAuto').addEventListener('click', () => { try { const f = window.frameLabel(FR.img); frFromCrop(f.crop); FR.band = f.band; frDraw(); } catch (e) {} });
@@ -817,6 +945,11 @@
     line('#', grapesOf(w).length ? grapesOf(w).map(g => '#' + g.toLowerCase()).join(' ') : '');
     w.notes_html = d.innerHTML;
   }
+  const ICON = {
+    photo: '<svg viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11.5L5.5 7.5L9 11L11 9L14.5 12.5"/><circle cx="11" cy="6" r="1.2"/></svg>',
+    file: '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 10.5V1.5M4.5 5L8 1.5L11.5 5M1.5 9.5V14.5H14.5V9.5"/></svg>',
+    frame: '<svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 1V12H15M1 4H12V15"/></svg>'
+  };
   function renderGaps() {
     const box = $('#gaps');
     const counts = GAPS.map(g => S.wines.filter(w => w.kind === 'wine' && inColor(w, S.color) && g.miss(w)).length);
@@ -828,12 +961,14 @@
       '<div class="gp-prog">' + (S.gq.length ? (S.gi + 1) + ' of ' + S.gq.length + '<span>' + (S.gq.length - left) + ' done</span>' : '') + '</div>' +
       '<button class="secondary" id="gpExit">Done</button></div>';
     if (!w) { box.innerHTML = h + '<p class="gp-empty">' + (S.gapKinds.length ? 'Nothing missing here. Pick another gap above, or press Done.' : 'Pick what to fill in above.') + '</p>'; return; }
-    const miss = gapsOf(w).map(g => g.k), mk = k => miss.indexOf(k) >= 0 ? ' miss' : '';
+    const miss = GAPS.filter(g => g.miss(w)).map(g => g.k), mk = k => miss.indexOf(k) >= 0 ? ' miss' : '';   // every empty field says so, whichever gaps you picked
     const note = String(w.notes || '').split('\n').filter(x => x && !/^[#@~]|^https?:/i.test(x)).join(' ').slice(0, 420);
     h += '<div class="gp-body"><div class="gp-cover">' + coverOf(w, true) +
-      '<div class="gp-photo' + mk('photo') + '"><button class="txbtn" id="gpFind">' + (w.image ? 'Find another photo' : 'Find photo') + ' <kbd>P</kbd></button>' +
-      '<label class="txbtn sub"><input type="file" accept="image/*" id="gpFile" hidden>or choose a file</label>' + (w.image ? '<button class="txbtn sub" id="gpFrame">Adjust framing</button>' : '') +
-      '<span class="gp-drop">or drop a photo anywhere</span></div></div>' +
+      '<div class="gp-field gp-photo' + mk('photo') + '"><span>Photo</span>' +
+        '<button class="txbtn" id="gpFind">' + ICON.photo + (w.image ? 'Find another photo' : 'Find photo') + '<kbd>P</kbd></button>' +
+        '<label class="txbtn"><input type="file" accept="image/*" id="gpFile" hidden>' + ICON.file + 'Choose file</label>' +
+        (w.image ? '<button class="txbtn" id="gpFrame">' + ICON.frame + 'Adjust framing</button>' : '') +
+        '<small class="gp-drop">Or drop a photo anywhere.</small></div></div>' +
       '<div class="gp-form"><div class="gp-name">' + esc(w.title) + (w.vintages ? ' <span>' + esc(w.vintages) + '</span>' : '') + '</div>' +
       '<label class="gp-field' + mk('producer') + '"><span>Producer</span><input id="gpPro" value="' + esc(w.producer) + '" autocomplete="off"></label>' +
       '<div class="gp-field' + mk('style') + '"><span>Style</span><div class="gp-styles">' + HUES.map((c, i) => '<button class="gp-st' + (w.color === c ? ' on' : '') + '" data-gpcolor="' + esc(c) + '" aria-pressed="' + (w.color === c) + '"><i style="background:' + DOT[c] + '"></i>' + esc(c) + '<kbd>' + (i + 1) + '</kbd></button>').join('') +
@@ -923,6 +1058,18 @@
     if (x.kind === 'delete') {
       const w = fromRow(x.row); S.wines.unshift(w); S.byId[w.id] = w; markDirty(w); render();
       $('#toast').classList.remove('show'); toast('Restored “' + (x.label || 'wine') + '”');
+    } else if (x.kind === 'tidy') {   // put tidied notes back the way they were imported
+      x.items.forEach(it => { const w = S.byId[it.id]; if (w) { Object.assign(w, fromRow(it.before)); markDirty(w); } });
+      render(); tidyQueue().then(() => { if (S.gaps) renderGaps(); });
+      toast(x.items.length === 1 ? 'Note put back as imported.' : x.items.length + ' notes put back as imported.');
+    } else if (x.kind === 'clip') {   // a clip: put the note and photo back the way they were
+      const w = S.byId[x.id]; if (!w) return;
+      const wasOpen = S.open === x.id, n = UNDO.length;
+      if (wasOpen) closeCard(true);
+      if (UNDO.length > n) UNDO.pop();
+      Object.assign(w, fromRow(x.before)); markDirty(w); render();
+      if (wasOpen) openWine(x.id);
+      toast('Took the clip back out of “' + (x.label || 'wine') + '”');
     } else if (x.kind === 'edit') {
       const w = S.byId[x.id]; if (!w) { lastUndo = 0; return undo(); }
       const n = UNDO.length;
@@ -939,7 +1086,7 @@
   };
 
   // ---------- events ----------
-  $('#q').addEventListener('input', e => { S.q = e.target.value; render(); showParse(); });
+  $('#q').addEventListener('input', e => { S.q = e.target.value; clearTimeout(qT); if (touch && S.wines.length > 300) qT = setTimeout(() => { render(); showParse(); }, 140); else { render(); showParse(); } });
   $('#q').addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== $('#q')) $('#parse').hidden = true; }, 150); });
   $('#q').addEventListener('focus', showParse);
   $('#q').addEventListener('keydown', e => {
@@ -971,8 +1118,9 @@
     else if (d.unfilter != null) { S.filters.splice(+d.unfilter, 1); render(); }
     else if (d.side) { S.side = d.side; S.showAll = false; S.tagQ = ''; $('#tagQ').value = ''; prefs(); renderTags(); }
     else if (d.tag) {
-      const fk = S.side === 'grapes' ? 'g' : S.side === 'producers' ? 'p' : 'r', i = S.filters.findIndex(f => f.k === fk && f.key === d.tag);
+      const fk = S.side === 'grapes' ? 'g' : S.side === 'producers' ? 'p' : S.side === 'places' ? 'd' : 'r', i = S.filters.findIndex(f => f.k === fk && f.key === d.tag);
       if (i >= 0) S.filters.splice(i, 1); else S.filters.push({ k: fk, key: d.tag, label: d.label });
+      if (narrow() && i < 0) $('#drawer').hidden = true;   // on the phone: pick one, see the wines
       render();
     }
     else if (t.id === 'moreTags') { S.showAll = !S.showAll; renderTags(); }
@@ -987,8 +1135,8 @@
     else if (d.hl) { cmd('styleWithCSS', true); cmd('hiliteColor', d.hl); cmd('styleWithCSS', false); hlCycle = { at: Date.now(), key: (window.getSelection() || '').toString(), i: HL.indexOf(d.hl) }; edited(); }
     else if (t.id === 'paraBtn') { const m = $('#pmenu'); m.hidden = !m.hidden; t.setAttribute('aria-expanded', String(!m.hidden)); }
     else if (d.para != null) setPara(d.para);
+    else if (d.divider) { closePmenu(); insertDivider(); }
     else if (d.zoom != null) zoomEd(+d.zoom);
-    else if (d.star) { const w = S.byId[S.open]; if (w) { const n = +d.star; w.rating = w.rating === n ? 0 : n; w.rated = w.rating ? new Date().toISOString() : ''; S.changed = true; markDirty(w); renderCardSide(w); refreshBehind(); } }
     else if (d.hue) { const w = S.byId[S.open]; if (w) { w.color = w.color === d.hue ? '' : d.hue; S.changed = true; markDirty(w); renderCardSide(w); refreshBehind(); } }
     else if (d.fizz) { const w = S.byId[S.open]; if (w) { w.style = sparkling(w) ? 'Still' : 'Sparkling'; S.changed = true; markDirty(w); renderCardSide(w); refreshBehind(); } }
     else if (d.restore) {
@@ -1014,7 +1162,7 @@
     else if (d.gpcolor) { const w = S.byId[S.gap]; if (w) { w.color = w.color === d.gpcolor ? '' : d.gpcolor; markDirty(w); render(); } }
     else if (d.gpfizz) { const w = S.byId[S.gap]; if (w) { w.style = sparkling(w) ? 'Still' : 'Sparkling'; markDirty(w); render(); } }
     else if (t.id === 'bkNow') { ST.backupNow(false).then(() => { toast('Backed up.'); openBackups(); }).catch(() => toast('Could not back up. Is the app window still open?')); }
-    else if (t.id === 'filterBtn') { const dr = $('#drawer'); dr.hidden = !dr.hidden; if (!dr.hidden) { renderTags(); $('#tagQ').focus(); } render(); }
+    else if (t.id === 'filterBtn') { const dr = $('#drawer'); dr.hidden = !dr.hidden; if (!dr.hidden) { renderTags(); if (!touch) $('#tagQ').focus(); } render(); }
     else if (t.id === 'drawerClose') { $('#drawer').hidden = true; render(); $('#filterBtn').focus(); }
     else if (t.id === 'closeBtn') closeCard();
     else if (t.id === 'sheetBtn') { const w = S.byId[S.open]; if (w) openSheet(w); }
@@ -1032,7 +1180,7 @@
   $$('.card-bar button').forEach(b => b.addEventListener('mousedown', e => e.preventDefault()));
   document.addEventListener('mousedown', e => {
     if (!S.open || card.hidden) return;
-    if (e.target.closest('#card, [data-open], #drawer, #bk, #toast, #saveBtn, #sheetv, #framer, #clip')) return;
+    if (e.target.closest('#card, [data-open], #drawer, #bk, #toast, #saveBtn, #sheetv, #framer, #clip, #tidy, #batch, #menu, #menuBtn, #mk')) return;
     closeCard();
   });
   // remember the card size after it's resized from its corner
@@ -1047,6 +1195,7 @@
     if (e.key === 'Escape') { e.preventDefault(); closeCard(); return; }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || '').toLowerCase() === 'p') { e.preventDefault(); makeProducer(); return; }
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || '').toLowerCase() === 'h') { e.preventDefault(); cycleHighlight(); return; }
+    if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.code === 'Minus' || e.key === '_' || e.key === '-')) { e.preventDefault(); insertDivider(); return; }
     if ((e.metaKey || e.ctrlKey) && e.altKey && /^Digit[012]$/.test(e.code)) { e.preventDefault(); setPara({ Digit1: 'h', Digit2: 's', Digit0: '' }[e.code]); return; }
     if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       const sel = window.getSelection(), b = sel && blockOf(sel.anchorNode);
@@ -1076,7 +1225,17 @@
     const sel = window.getSelection(), b = sel && blockOf(sel.anchorNode), prev = b && b.previousElementSibling;
     if (b && prev && prev.hasAttribute('data-li') && !b.hasAttribute('data-li')) b.setAttribute('data-li', '');
     if (b && b.hasAttribute('data-p') && prev && prev.getAttribute('data-p') === b.getAttribute('data-p') && /^[hs]$/.test(b.getAttribute('data-p'))) b.removeAttribute('data-p');
+    if (prev && dateDrank(prev)) edited();   // "% Ten Bells" + Enter gets today's date
   }, true);
+  // A "% place" line without a date gets today's: "% Ten Bells" -> "% Ten Bells · Dec 5".
+  function dateDrank(block) {
+    const t = (block.textContent || '').trim();
+    if (t[0] !== '%') return false;
+    const d = parseDrank(t);
+    if (!d.place || d.day) return false;
+    block.appendChild(document.createTextNode(' · ' + dayLabel(iso(new Date()))));
+    return true;
+  }
   function stripLead(b, n) {
     const tw = document.createTreeWalker(b, NodeFilter.SHOW_TEXT); let t, left = n;
     while ((t = tw.nextNode()) && left > 0) { const k = Math.min(left, t.nodeValue.length); t.nodeValue = t.nodeValue.slice(k); left -= k; if (!left) return { node: t, offset: 0 }; }
@@ -1095,13 +1254,274 @@
     lines.forEach((l, i) => { if (i) cmd('insertParagraph'); if (l) cmd('insertText', l); });
     convertDashes();
     edited();
+    // Text copied from a web page: add a short link to where it came from (⌘⇧V pastes without it).
+    const plain = plainPaste; plainPaste = false;
+    if (!plain && ST.clipSource && pasted.length >= 20) addSource();
   });
+  let plainPaste = false;
+  ed.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || '').toLowerCase() === 'v') plainPaste = true; }, true);
+  ed.addEventListener('click', e => {   // a source line opens its page
+    const b = e.target.closest && e.target.closest('div[data-t="link"]');
+    if (b && b.parentNode === ed && String(window.getSelection()).length === 0) { const u = (b.textContent || '').trim(); if (/^https?:\/\//.test(u)) window.open(u, '_blank'); }
+  });
+  async function addSource() {
+    const id = S.open, url = await ST.clipSource();
+    if (!url || S.open !== id) return;
+    const key = u => u.replace(/[?#].*$/, '').replace(/\/$/, '');
+    if (Array.from(ed.children).some(b => b.getAttribute('data-t') === 'link' && key((b.textContent || '').trim()) === key(url))) return;   // already noted
+    const sel = window.getSelection(), b = sel && sel.anchorNode ? blockOf(sel.anchorNode) : ed.lastElementChild;
+    const line = document.createElement('div'); line.textContent = url;
+    if (b) b.after(line); else ed.appendChild(line);
+    if (!line.nextElementSibling) { const n = document.createElement('div'); n.innerHTML = '<br>'; line.after(n); }   // keep typing off the link line
+    edited();
+  }
   function findPhoto(w) {
     const q = [w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ');
     window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q), '_blank');
     toast('Drag the photo you like onto VINDEX.');
   }
   $('#findPhoto').addEventListener('click', () => { const w = S.byId[S.open]; if (w) findPhoto(w); });
+
+  // ---------- marks: a menu of line marks, and suggestions from what you've already written ----------
+  const MARKS = [
+    { k: '#', n: 'Grapes', c: '#FFDDB0' }, { k: '@', n: 'Region, country', c: '#CDE6FF' }, { k: '~', n: 'Tasting', c: '#D7F25B' },
+    { k: '>', n: 'Who it’s for', c: '#FFD3DC' }, { k: '+', n: 'Notes for the sheet', c: '#E2DBFF' }, { k: '%', n: 'Drank at', c: '#D3EFDD' },
+    { k: 'by', n: 'Producer', only: 1 }, { k: '-', n: 'List item' }, { k: '---', n: 'Divider' }
+  ];
+  const MK = { mode: '', items: [], i: -1, block: null, frag: null, nav: false };
+  const LEAD = /^(#|@|~|>|\+|%)\s*/;
+  function caretRect(block) {
+    const sel = window.getSelection();
+    if (sel.rangeCount) { const r = sel.getRangeAt(0).cloneRange(); r.collapse(true); const b = r.getBoundingClientRect(); if (b.width || b.height || b.top) return b; }
+    return block.getBoundingClientRect();
+  }
+  function showMk(block) {
+    const box = $('#mk');
+    if (!MK.items.length) { hideMk(); return; }
+    box.innerHTML = MK.items.map((it, i) => '<button role="option" data-i="' + i + '" aria-selected="' + (i === MK.i) + '">' +
+      (MK.mode === 'marks' ? '<kbd' + (it.c ? ' style="background:' + it.c + '"' : '') + '>' + esc(it.k) + '</kbd><span>' + esc(it.n) + '</span>' : '<span>' + esc(it.v) + '</span>' + (it.n > 1 ? '<small>' + it.n + '</small>' : '')) + '</button>').join('') +
+      (MK.mode === 'suggest' ? '<div class="mk-hint">Tab to fill in</div>' : '');
+    box.hidden = false;
+    const r = caretRect(block), h = box.offsetHeight, w = box.offsetWidth;
+    box.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left)) + 'px';
+    box.style.top = (r.bottom + 6 + h > innerHeight - 8 ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+  }
+  function hideMk() { $('#mk').hidden = true; MK.mode = ''; MK.items = []; MK.i = -1; MK.nav = false; }
+  // the mark menu, for the line the caret is on (from "/" or the tag button)
+  function openMarks(block, query) {
+    const idx = Array.prototype.indexOf.call(ed.children, block), q = fold(query || '');
+    MK.mode = 'marks'; MK.block = block;
+    MK.items = MARKS.filter(m => (!m.only || idx === 1) && (!q || fold(m.n).split(/[\s,]+/).some(w => w.startsWith(q)) || m.k === query));
+    MK.i = MK.items.length ? 0 : -1; showMk(block);
+  }
+  function applyMark(m) {
+    const b = MK.block; hideMk(); if (!b || !b.isConnected) return;
+    const raw = (b.textContent || '').trim(), rest = /^\/\w*$/.test(raw) ? '' : raw.replace(LEAD, '').replace(/^by\s+/i, '');
+    const put = t => { b.textContent = t; const r = document.createRange(); r.selectNodeContents(b); r.collapse(false); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); };
+    if (m.k === '---') { b.textContent = ''; b.innerHTML = '<br>'; const r = document.createRange(); r.selectNodeContents(b); r.collapse(true); window.getSelection().removeAllRanges(); window.getSelection().addRange(r); insertDivider(); return; }
+    if (m.k === '-') { if (rest) put(rest); else { b.innerHTML = '<br>'; } const r = document.createRange(); r.selectNodeContents(b); r.collapse(false); window.getSelection().removeAllRanges(); window.getSelection().addRange(r); if (!b.hasAttribute('data-li')) toggleList(); edited(); return; }
+    put(m.k === '#' || m.k === '@' ? m.k + rest : m.k + '\u00a0' + rest);   // a non-breaking space survives typing after it
+    if (b.hasAttribute('data-li')) b.removeAttribute('data-li');
+    ed.focus(); edited(); suggestFor(b);
+  }
+  // suggestions: grapes after #, places after @, where-drank after %, producers after "by"
+  let pool = null;
+  function pools() {
+    if (pool) return pool;
+    const count = (m, v) => { v = String(v || '').trim(); if (v.length > 1) m.set(v, (m.get(v) || 0) + 1); };
+    const g = new Map(), r = new Map(), d = new Map(), p = new Map();
+    S.wines.forEach(w => { grapesOf(w).forEach(x => count(g, x)); count(r, place(w)); if (w.region) count(r, w.region); if (w.country) count(r, w.country); drankOf(w).forEach(x => count(d, x.place)); count(p, w.producer); });
+    const list = m => Array.from(m, ([v, n]) => ({ v, n })).sort((a, b) => b.n - a.n || a.v.localeCompare(b.v));
+    return (pool = { '#': list(g), '@': list(r), '%': list(d), by: list(p) });
+  }
+  function suggestFor(block) {
+    const t = block.textContent || '', idx = Array.prototype.indexOf.call(ed.children, block);
+    let key = '', start = 0, frag = '';
+    if (t[0] === '#') { key = '#'; start = t.lastIndexOf('#') + 1; frag = t.slice(start); }
+    else if (t[0] === '@') { key = '@'; start = 1; frag = t.slice(1); }
+    else if (t[0] === '%') { const m = t.match(/^%\s*([^·,|]*)$/); if (m) { key = '%'; start = t.length - m[1].length; frag = m[1]; } }
+    else if (idx === 1 && /^by\s/i.test(t)) { key = 'by'; start = 3; frag = t.slice(3); }
+    const q = fold(frag.trim());
+    if (!key || !q) { if (MK.mode === 'suggest') hideMk(); return; }
+    const items = pools()[key].filter(x => { const f = fold(x.v); return f !== q && (f.startsWith(q) || f.includes(' ' + q)); }).slice(0, 6);
+    if (!items.length) { if (MK.mode === 'suggest') hideMk(); return; }
+    MK.mode = 'suggest'; MK.block = block; MK.items = items; MK.frag = { start, key }; if (!MK.nav) MK.i = 0; MK.i = Math.min(MK.i, items.length - 1);
+    showMk(block);
+  }
+  function applySuggest(it) {
+    const b = MK.block, f = MK.frag; hideMk(); if (!b || !f) return;
+    const t = b.textContent || '';
+    b.textContent = f.key === '#' ? t.slice(0, f.start) + it.v : f.key === '@' ? '@' + it.v : f.key === '%' ? '% ' + it.v : 'by ' + it.v;
+    const r = document.createRange(); r.selectNodeContents(b); r.collapse(false); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+    ed.focus(); edited();
+  }
+  ed.addEventListener('input', () => {
+    const sel = window.getSelection(); const b = sel && sel.anchorNode ? blockOf(sel.anchorNode) : null;
+    if (!b || b.parentNode !== ed) { hideMk(); return; }
+    const t = (b.textContent || '').trim();
+    const sl = t.match(/^\/(\w*)$/);
+    if (sl) { openMarks(b, sl[1]); return; }
+    if (MK.mode === 'marks') hideMk();
+    pool = null; suggestFor(b);
+  });
+  ed.addEventListener('keydown', e => {
+    if ($('#mk').hidden) return;
+    const n = MK.items.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); MK.nav = true; MK.i = (MK.i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; showMk(MK.block); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); hideMk(); return; }
+    const pick = (e.key === 'Tab' && MK.i >= 0) || (e.key === 'Enter' && MK.i >= 0 && (MK.mode === 'marks' || MK.nav));
+    if (pick) { e.preventDefault(); e.stopImmediatePropagation(); const it = MK.items[MK.i]; if (MK.mode === 'marks') applyMark(it); else applySuggest(it); }
+  }, true);
+  $('#mk').addEventListener('mousedown', e => {
+    e.preventDefault();   // keep the caret in the note
+    const b = e.target.closest('[data-i]'); if (!b) return;
+    const it = MK.items[+b.dataset.i]; if (MK.mode === 'marks') applyMark(it); else applySuggest(it);
+  });
+  ed.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== ed) hideMk(); }, 120));
+  $('#marksBtn').addEventListener('mousedown', e => e.preventDefault());
+  $('#marksBtn').addEventListener('click', () => {
+    if (!$('#mk').hidden && MK.mode === 'marks') { hideMk(); return; }
+    const sel = window.getSelection(); let b = sel && sel.anchorNode ? blockOf(sel.anchorNode) : null;
+    if (!b || b.parentNode !== ed) { b = ed.lastElementChild; }
+    if (!b) return;
+    if (b === ed.firstElementChild) { toast('Put the cursor on the line you want to mark.'); return; }
+    openMarks(b, '');
+  });
+
+  // ---------- More menu (⋯): the tools, in one place on the Mac and the phone ----------
+  if (/Electron/.test(navigator.userAgent)) document.documentElement.classList.add('is-mac');
+  function openMenu() {
+    const m = $('#menu'), b = $('#menuBtn'), r = b.getBoundingClientRect();
+    $('#mTidyN').textContent = S.tidyN ? S.tidyN : '';
+    m.querySelector('[data-m="pdf"]').hidden = !ST.exportPDF;   // the phone can't make PDFs
+    m.querySelector('[data-m="gaps"]').firstChild.textContent = S.gaps ? 'Done filling gaps ' : 'Fill gaps ';
+    m.hidden = false; b.setAttribute('aria-expanded', 'true');
+    m.style.top = (r.bottom + 6) + 'px'; m.style.left = Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, r.right - m.offsetWidth)) + 'px';
+    m.querySelector('button').focus();
+  }
+  function closeMenu() { $('#menu').hidden = true; $('#menuBtn').setAttribute('aria-expanded', 'false'); }
+  $('#menuBtn').addEventListener('click', e => { e.stopPropagation(); if ($('#menu').hidden) openMenu(); else closeMenu(); });
+  $('#menu').addEventListener('click', e => {
+    const b = e.target.closest('[data-m]'); if (!b) return; closeMenu();
+    const m = b.dataset.m;
+    if (m === 'gaps') window.__vxGaps();
+    else if (m === 'tidy') openTidy();
+    else if (m === 'batch') openBatch();
+    else if (m === 'pdf') window.__vxExport();
+    else if (m === 'backups') openBackups();
+    else if (m === 'bookmark') window.open(location.origin + '/bookmark.html', '_blank');
+  });
+  $('#menu').addEventListener('keydown', e => {
+    const items = $$('#menu button').filter(x => x.offsetParent), i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(); $('#menuBtn').focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length].focus(); }
+  });
+  document.addEventListener('mousedown', e => { if (!$('#menu').hidden && !e.target.closest('#menu, #menuBtn')) closeMenu(); }, true);
+
+  // ---------- tasting sheet: pick several wines, one picture for the team ----------
+  const BT = { sel: new Set() };
+  const isToday = s => { if (!s) return false; const d = new Date(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : s + 'Z'); const n = new Date(); return d.toDateString() === n.toDateString(); };
+  const todays = () => S.wines.filter(w => isToday(w.added) || isToday(w.updated) || drankOf(w).some(x => x.day === iso(new Date()))).map(w => w.id);
+  function openBatch() {
+    if (S.open) closeCard(true);
+    BT.sel = new Set(todays());
+    $('#batch').hidden = false; $('#btQ').value = ''; renderBatch(); $('#btQ').focus();
+  }
+  function renderBatch() {
+    const q = fold($('#btQ').value.trim());
+    let list = S.wines.filter(w => !q || fold(fullName(w) + ' ' + (w.vintages || '')).includes(q));
+    list = list.sort((a, b) => (BT.sel.has(b.id) - BT.sel.has(a.id)) || String(b.added || '').localeCompare(String(a.added || '')));
+    $('#btList').innerHTML = list.slice(0, 200).map(w => '<label><input type="checkbox" data-id="' + w.id + '"' + (BT.sel.has(w.id) ? ' checked' : '') + '>' +
+      '<span class="mini">' + coverOf(w, false) + '</span><span class="nm">' + esc(w.title) + (w.vintages ? ' ' + esc(w.vintages) : '') + (w.producer ? '<small>' + esc(w.producer) + '</small>' : '') + '</span></label>').join('') ||
+      '<p class="gp-empty">No wines match.</p>';
+    hydrate($('#btList'));
+    const n = BT.sel.size; $('#btGo').disabled = !n; $('#btGo').textContent = n ? 'Make sheet (' + n + ')' : 'Make sheet';
+    $('#btN').textContent = n > 8 ? 'Long sheets get smaller to fit on phones.' : '';
+  }
+  window.__vxBatch = openBatch;
+  $('#btQ').addEventListener('input', renderBatch);
+  $('#btList').addEventListener('change', e => { const id = e.target.dataset.id; if (!id) return; if (e.target.checked) BT.sel.add(id); else BT.sel.delete(id); const n = BT.sel.size; $('#btGo').disabled = !n; $('#btGo').textContent = n ? 'Make sheet (' + n + ')' : 'Make sheet'; });
+  $('#btToday').addEventListener('click', () => { BT.sel = new Set(todays()); renderBatch(); });
+  $('#btNone').addEventListener('click', () => { BT.sel.clear(); renderBatch(); });
+  $('#btClose').addEventListener('click', () => { $('#batch').hidden = true; });
+  $('#btGo').addEventListener('click', () => {
+    const order = S.wines.filter(w => BT.sel.has(w.id)).map(w => w.id);   // same order as the wall
+    $('#batch').hidden = true; openSheet(null, order);
+  });
+  $('#batch').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); $('#batch').hidden = true; } });
+
+  // ---------- tidy imported notes: review the proposals in tidy-v1.json, one wine at a time ----------
+  // A proposal only applies while the wine's note is exactly what was imported (never one you've edited).
+  const TD = { all: null, list: [], i: 0 };
+  const normNote = s => String(s || '').replace(/\r\n?/g, '\n').trim();
+  async function sha1(s) { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)); return Array.from(new Uint8Array(b)).map(x => x.toString(16).padStart(2, '0')).join(''); }
+  const tidySkipped = () => { try { return JSON.parse(localStorage.getItem('vx-tidy-skip') || '[]'); } catch (e) { return []; } };
+  async function tidyQueue() {
+    if (!TD.all) { try { const r = await fetch('tidy-v1.json'); TD.all = r.ok ? await r.json() : {}; } catch (e) { TD.all = {}; } }
+    const skip = tidySkipped(), out = [];
+    for (const w of S.wines) {
+      const p = TD.all[w.id];
+      if (!p || w.notes_html || skip.indexOf(w.id) >= 0) continue;
+      if (await sha1(normNote(w.notes)) === p.h) out.push(w.id);
+    }
+    S.tidyN = out.length;
+    return out;
+  }
+  // line-by-line differences (longest common run), for highlighting what changed
+  function lineDiff(a, b) {
+    const n = a.length, m = b.length, L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const keepA = new Set(), keepB = new Set();
+    for (let i = 0, j = 0; i < n && j < m;) { if (a[i] === b[j]) { keepA.add(i); keepB.add(j); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+    return { keepA, keepB };
+  }
+  async function openTidy() {
+    if (S.open) closeCard(true);
+    TD.list = await tidyQueue(); TD.i = 0;
+    if (!TD.list.length) { toast('All imported notes are tidy, or you’ve edited them yourself.'); return; }
+    $('#tidy').hidden = false; showTidy();
+  }
+  function showTidy() {
+    const id = TD.list[TD.i], w = S.byId[id], p = TD.all[id];
+    if (!w || !p) { closeTidy(); return; }
+    $('#tdCount').textContent = (TD.i + 1) + ' of ' + TD.list.length;
+    $('#tdWine').innerHTML = (w.producer ? '<small>' + esc(w.producer) + '</small>' : '') + esc(w.title) +
+      (p.grapes && !w.grapes ? '<div><span class="td-fill" style="background:#FFDDB0">Grapes: ' + esc(p.grapes) + '</span>' : '<div>') +
+      (p.region && !w.region && !w.country ? '<span class="td-fill" style="background:#CDE6FF">Region: ' + esc(p.region) + '</span>' : '') + '</div>';
+    const a = normNote(w.notes).split(/\n+/).map(x => x.trim()).filter(Boolean), b = normNote(p.notes).split(/\n+/).map(x => x.trim()).filter(Boolean);
+    const d = lineDiff(a, b);
+    $('#tdBefore').innerHTML = a.map((l, i) => '<p' + (d.keepA.has(i) ? '' : ' class="del"') + '>' + esc(l) + '</p>').join('');
+    $('#tdAfter').innerHTML = b.map((l, i) => '<p' + (d.keepB.has(i) ? '' : ' class="add"') + '>' + esc(l) + '</p>').join('');
+    const left = TD.list.length - TD.i;
+    $('#tdAll').textContent = left > 1 ? 'Use tidied for all ' + left + ' remaining' : '';
+    $('#tdAll').hidden = left < 2;
+    $('.td-cols').scrollTop = 0; $('#tdYes').focus();
+  }
+  function applyTidy(id) {
+    const w = S.byId[id], p = TD.all[id]; if (!w || !p) return null;
+    const before = toRow(w);
+    w.notes = p.notes;
+    if (p.grapes && !w.grapes) w.grapes = p.grapes;
+    if (p.region && !w.region && !w.country) w.region = p.region;
+    markDirty(w);
+    return { id, before };
+  }
+  function tidyNext() { TD.i++; if (TD.i >= TD.list.length) { closeTidy(); toast('That’s all the imported notes.'); } else showTidy(); }
+  function closeTidy() { $('#tidy').hidden = true; tidyQueue().then(() => { if (S.gaps) renderGaps(); }); render(); }
+  $('#tdYes').addEventListener('click', () => { const r = applyTidy(TD.list[TD.i]); if (r) pushUndo({ kind: 'tidy', items: [r] }); tidyNext(); });
+  $('#tdNo').addEventListener('click', () => { const s = tidySkipped(); s.push(TD.list[TD.i]); try { localStorage.setItem('vx-tidy-skip', JSON.stringify(s)); } catch (e) {} tidyNext(); });
+  $('#tdAll').addEventListener('click', () => {
+    const items = TD.list.slice(TD.i).map(applyTidy).filter(Boolean);
+    const entry = { kind: 'tidy', items }; pushUndo(entry);
+    closeTidy(); toast('Tidied ' + items.length + ' notes.', 'Undo', () => undo(entry), 15000);
+  });
+  $('#tdClose').addEventListener('click', closeTidy);
+  $('#tidy').addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTidy(); }
+    else if (e.key === 'Enter' && e.target.id !== 'tdNo' && e.target.id !== 'tdAll' && e.target.id !== 'tdClose') { e.preventDefault(); $('#tdYes').click(); }
+    else if ((e.key || '').toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) { e.preventDefault(); $('#tdNo').click(); }
+  });
+  window.__vxTidy = openTidy;
 
   // ---------- research: look a wine up, then clip notes and a photo from shop and importer pages ----------
   function lookUp(w) {
@@ -1118,7 +1538,7 @@
     if (!url) { toast('Copy a shop or importer page’s link first, then click Clip copied link.'); return; }
     clipURL(url);
   }
-  async function clipURL(url) {
+  async function clipURL(url, prefer) {
     const w = S.byId[S.open]; if (!w) return;
     CL.wine = w.id; CL.c = { url, site: url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0], title: '', paragraphs: [], images: [] };
     $('#clip').hidden = false; $('#clSite').textContent = CL.c.site; $('#clTitle').textContent = '';
@@ -1128,22 +1548,39 @@
       const c = await ST.clip(url);
       if ($('#clip').hidden || !CL.c || CL.c.url !== url) return;   // closed meanwhile
       if (c && c.imageOnly) { closeClip(); photoFromURL(url); return; }
+      if (c && prefer && /^https?:/.test(prefer)) { c.images = [prefer].concat(c.images.filter(x => x !== prefer)).slice(0, 7); c.prefer = true; }
       if (!c || (!c.paragraphs.length && !c.images.length)) { $('#clWait').textContent = 'Couldn’t find a description or photo on that page. You can still add the link.'; return; }
       showClip(c);
-    } catch (e) { if (!$('#clip').hidden) $('#clWait').textContent = (e.message || 'Couldn’t read that page.') + ' You can still add the link.'; }
+    } catch (e) {
+      if ($('#clip').hidden) return;
+      $('#clWait').textContent = e.blocked
+        ? CL.c.site + ' turns away apps that read its pages' + (e.blocked === 429 ? ' (it answered “too many requests”)' : '') + ', so VINDEX can’t clip it. Copy the text you want from the page and paste it into the note, or use Share › Send to VINDEX from Safari. You can still add the link.'
+        : (e.message || 'Couldn’t read that page.') + ' You can still add the link.';
+    }
   }
   function showClip(c) {
     const w = S.byId[CL.wine]; CL.c = c;
     $('#clip').hidden = false; $('#clWait').hidden = true; $('#clBody').hidden = false;
     $('#clSite').textContent = c.site || 'Clip'; $('#clTitle').textContent = c.title || '';
-    CL.pick = c.images.length && w && !w.image ? 0 : -1;
+    CL.pick = c.images.length && w && (!w.image || c.prefer) ? 0 : -1;
     const imgs = c.images.map((s, i) => '<button data-pick="' + i + '" aria-pressed="' + (i === CL.pick) + '" title="Use as the cover"><img src="' + esc(s) + '" alt="" referrerpolicy="no-referrer"></button>').join('');
     $('#clImgs').innerHTML = imgs ? imgs + '<button data-pick="-1" aria-pressed="' + (CL.pick < 0) + '">' + (w && w.image ? 'Keep current photo' : 'No photo') + '</button>' : '';
+    c.paragraphs = c.paragraphs.filter(p => !junkLine(p));
     $('#clParas').innerHTML = c.paragraphs.map((p, i) => {
       const li = DASH.test(p), keep = p.length >= (li ? 8 : 25) && !/^\$|\b\d+\s?ml\b|\bsku\b/i.test(p);
       return '<label class="' + (li ? 'li' : '') + '"><input type="checkbox" data-i="' + i + '"' + (keep ? ' checked' : '') + '><span>' + esc(p) + '</span></label>';
     }).join('');
     clipCount(); $('#clAdd').disabled = false; $('#clAdd').focus();
+  }
+  // Bits of pages that aren't writing: code, product IDs, barcodes, strings of numbers.
+  function junkLine(p) {
+    const t = String(p || '').trim(); if (!t) return true;
+    if (/[{}]|=>|function\s*\(|\bvar\s|\bconst\s|<\/?[a-z][^>]*>/i.test(t)) return true;
+    if (/\b(sku|upc|ean|gtin|mpn|barcode|item\s*(no|#)|product\s*(id|code))\b/i.test(t)) return true;
+    if (t.length < 160 && /\b(newsletter|subscribe|sign up|log in|add to cart|shipping|cookies?|privacy|gift card|sold out|in stock|quantity|free delivery|join our|must be 21)\b/i.test(t)) return true;
+    if (/[^\s\/]{28,}/.test(t) && !/^https?:\/\//.test(t)) return true;
+    const letters = (t.match(/\p{L}/gu) || []).length;
+    return t.length >= 4 && letters / t.length < 0.45;
   }
   function clipCount() { const n = $$('#clParas input:checked').length; $('#clCount').textContent = CL.c && CL.c.paragraphs.length ? n + ' of ' + CL.c.paragraphs.length + ' paragraphs' : 'No text on this page'; }
   function closeClip() { $('#clip').hidden = true; CL.c = null; }
@@ -1157,6 +1594,8 @@
   }
   async function applyClip(linkOnly) {
     const c = CL.c, w = S.byId[CL.wine]; if (!c || !w) { closeClip(); return; }
+    if (S.open === w.id) readEditor(w);
+    const entry = { kind: 'clip', id: w.id, before: toRow(w), label: fullName(w) }; pushUndo(entry);
     const picked = linkOnly ? [] : $$('#clParas input:checked').map(x => c.paragraphs[+x.dataset.i]);
     const lines = picked.slice(); if (c.url) lines.push(c.url);
     if (lines.length) appendLines(lines);
@@ -1164,7 +1603,8 @@
     const id = c.id; closeClip();
     if (img) await photoFromURL(img);
     if (id && ST.inboxDone) { try { await ST.inboxDone(id); } catch (e) {} checkInbox(); }
-    toast(picked.length ? 'Added ' + picked.length + ' paragraph' + (picked.length === 1 ? '' : 's') + (c.site ? ' from ' + c.site : '') + '.' : 'Link added.');
+    if (document.activeElement === ed) ed.blur();   // so ⌘Z undoes the whole clip, not the last typing
+    toast(picked.length ? 'Added ' + picked.length + ' paragraph' + (picked.length === 1 ? '' : 's') + (c.site ? ' from ' + c.site : '') + (img ? ' and the photo' : '') + '.' : 'Link added.', 'Undo', () => undo(entry), 15000);
   }
   // Clips sent from the phone's Share menu wait in the catalog's inbox folder.
   let inboxSeen = '';
@@ -1174,7 +1614,10 @@
     S.clips = list;
     const b = $('#inboxBtn'), n = list.length;
     b.hidden = !n; b.textContent = n ? (n === 1 ? 'Clip from ' + (list[0].site || 'your phone') : n + ' clips waiting') + ' ›' : '';
-    const sig = list.map(c => c.id).join('|');
+    const sig = list.map(c => c.id).join('|'), seen = inboxSeen.split('|');
+    // a clip just sent from the browser bookmark opens straight onto the wine you have open
+    const fresh = list.find(c => c.fromBrowser && seen.indexOf(c.id) < 0);
+    if (fresh && S.open && $('#clip').hidden) { inboxSeen = sig; CL.wine = S.open; showClip(fresh); return; }
     if (n && sig !== inboxSeen && !S.open) toast(n === 1 ? 'A clip from ' + (list[0].site || 'your phone') + ' is waiting. Open a wine to add it.' : n + ' clips are waiting. Open a wine to add them.');
     inboxSeen = sig;
   }
@@ -1192,7 +1635,9 @@
   $('#clip').addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeClip(); } });
   setInterval(() => { if (!document.hidden) checkInbox(); }, 60000);
   setTimeout(checkInbox, 2500);
+  setTimeout(() => { tidyQueue().then(() => { if (S.gaps) renderGaps(); }); }, 3000);   // how many imported notes could be tidied
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkInbox(); });
+  window.addEventListener('focus', () => checkInbox());   // back from the browser after using the bookmark
   // While a wine is open, a photo dropped anywhere in the window becomes its cover: files, or images dragged from a browser.
   let dragDepth = 0, innerDrag = false;
   const photoDrag = dt => { const ty = Array.from((dt && dt.types) || []); return ty.includes('Files') || ty.includes('text/uri-list') || ty.includes('text/html'); };
@@ -1207,14 +1652,22 @@
     if (!dropTarget() || innerDrag) return;
     const dt = e.dataTransfer, f = Array.from(dt.files || []).find(x => /^image\//.test(x.type));
     if (f) { e.preventDefault(); e.stopPropagation(); setPhoto(f); return; }
+    // Dragging is for photos: a dragged picture becomes the cover. (To clip a page's notes, paste its link instead.)
     let src = '';
-    const html = dt.getData('text/html');
-    if (html) { const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]'); if (img) src = img.getAttribute('src'); }
-    if (!src) { const u = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#'); if (u && /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u)) src = u; }
-    if (!src && ST.clip && S.open) {   // a page link (not a picture): read it for notes and photos
-      const u = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#');
-      if (u && /^https?:/i.test(u)) { e.preventDefault(); e.stopPropagation(); clipURL(u); return; }
+    const html = dt.getData('text/html'), link = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#') || '';
+    const isPic = u => /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u);
+    const g = link.match(/^https?:\/\/(www\.)?google\.[^/]+\/imgres\?(.*)$/i);   // Google Images carries the full-size address
+    if (g) src = new URLSearchParams(g[2]).get('imgurl') || '';
+    if (!src && html) {
+      const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src], img[srcset]');
+      if (img) {   // the largest version the page offers, not the thumbnail on screen
+        const set = (img.getAttribute('srcset') || '').split(',').map(x => x.trim().split(/\s+/)).filter(x => x[0]).map(x => ({ u: x[0], w: parseFloat(x[1]) || 0 })).sort((a, b) => b.w - a.w);
+        src = set.length && set[0].w ? set[0].u : img.getAttribute('src') || '';
+        if (src && !/^(https?:|data:|blob:)/.test(src)) { try { src = new URL(src, link || location.href).href; } catch (e) {} }
+      }
     }
+    if (!src && isPic(link)) src = link;
+    if (!src && /^https?:/i.test(link) && S.open && ST.clip && !e.target.closest('#ed')) { e.preventDefault(); e.stopPropagation(); toast('To clip a page’s notes, paste its link into the note.'); return; }
     if (!src) return; // plain text: let it drop into the note as usual
     e.preventDefault(); e.stopPropagation();
     photoFromURL(src);
@@ -1230,8 +1683,18 @@
       await setPhoto(blob);
     } catch (err) { toast('Couldn’t get that photo. Try saving it, then drag the file in.'); }
   }
+  // View shortcuts: ⌘1 small, ⌘2 medium, ⌘3 large covers, ⌘4 list (the Mac app's View menu has them too).
+  window.__vxGaps = () => { if (S.gaps) exitGaps(); else enterGaps(); };
+  window.__vxView = v => {
+    if (S.gaps) exitGaps();
+    if (v === 'list') S.view = 'list'; else { S.view = 'grid'; S.size = v; }
+    prefs(); render();
+  };
   document.addEventListener('keydown', e => {
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
+    const menuKeys = /Electron/.test(navigator.userAgent);   // the Mac app's menu handles these itself
+    if (!menuKeys && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && /^[1-4]$/.test(e.key)) { e.preventDefault(); window.__vxView({ 1: 's', 2: 'm', 3: 'l', 4: 'list' }[e.key]); return; }
+    if (!menuKeys && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key || '').toLowerCase() === 'g') { e.preventDefault(); if (S.gaps) exitGaps(); else enterGaps(); return; }
     if (e.key === 'Escape') {
       if (!$('#clip').hidden) { closeClip(); return; }
       if (!$('#sheetv').hidden) { closeSheet(); return; }
