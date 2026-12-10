@@ -166,8 +166,9 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .tb svg{fill:none;stroke:currentColor;stroke-width:1.6}
 .hl{width:18px;height:18px;border-radius:50%;margin:0 3px;padding:0;cursor:pointer;border:1px solid rgba(0,0,0,.22)}
 .card-bar .rule{margin:0 6px}
+.cb-break{display:none}
 .stars{display:flex;gap:0}
-.stars{touch-action:none}
+.stars{touch-action:pan-y}
 .star{position:relative;width:28px;height:32px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;background:none;cursor:pointer;color:var(--ink)}
 .star > span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .star svg{width:19px;height:19px;stroke:currentColor;stroke-width:1.5;fill:none}
@@ -186,6 +187,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 /* card side: three groups of actions, then style, then the marks you can type */
 .cs-group{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 0;border-top:1px solid var(--line)}
 .card-cover + .cs-group{border-top:0;padding-top:4px}
+.card-cover + .cs-actions > .cs-group:first-child{border-top:0;padding-top:4px}
 .hues{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:4px 0 0 4px}
 .hue{width:22px;height:22px;border-radius:50%;padding:0;border:1.5px solid var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;background:var(--paper)}
 .hue.on{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--ink)}
@@ -206,10 +208,13 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .ed > div[data-t="title"]{font-family:var(--ui);font-weight:900;font-stretch:125%;letter-spacing:-.025em;font-size:1.85em;line-height:1.05;margin-bottom:12px;color:var(--ink)}
 .ed > div[data-t="producer"]{font-family:var(--ui);font-weight:500;font-stretch:100%;font-size:1.05em;margin:-8px 0 12px;color:var(--ink)}
 .ed > div[data-t="link"]{opacity:.55;text-decoration:underline;text-underline-offset:3px;font-family:var(--ui);font-size:.8em}
-/* source links show as a short "↗ site" (the full address stays in the note) */
-.ed > div[data-t="link"][data-host]:not([data-host=""]){font-size:0;line-height:0;opacity:1;text-decoration:none;cursor:pointer;padding:3px 0}
-.ed > div[data-t="link"][data-host]:not([data-host=""])::before{content:"↗ " attr(data-host);display:inline-block;font:500 13px/1.4 var(--ui);font-stretch:75%;color:var(--mut);text-decoration:underline;text-underline-offset:3px}
-.ed > div[data-t="link"][data-host]:not([data-host=""]):hover::before{color:var(--ink)}
+/* source links: a small "↗ site" chip with its own × */
+.ed > div.src{display:flex;width:fit-content;align-items:center;gap:2px;margin:4px 0;opacity:1;text-decoration:none;font:500 13px/1.4 var(--ui);font-stretch:75%;user-select:none;-webkit-user-select:none}
+.ed > div.src a{color:var(--mut);text-decoration:underline;text-underline-offset:3px}
+.ed > div.src a:hover{color:var(--ink)}
+.ed > div.src .src-x{border:0;background:none;padding:0 6px;font:400 16px/1 var(--ui);color:var(--mut);cursor:pointer;opacity:.6}
+.ed > div.src .src-x:hover{opacity:1;color:var(--ink)}
+@media (pointer:coarse){.ed > div.src .src-x{opacity:1;padding:4px 10px;font-size:18px}}
 .ed > div[data-t="grape"]{background:#FFDDB0;color:var(--ink);font-weight:700;width:fit-content;padding:2px 8px;font-family:var(--ui);font-stretch:75%;font-size:.9em}
 .ed > div[data-t="taste"]{background:#D7F25B;font-style:italic;width:fit-content;padding:2px 8px}
 .ed > div[data-t="who"]{background:#FFD3DC;width:fit-content;padding:2px 8px}
@@ -228,6 +233,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .tagq{border:0;border-bottom:2px solid var(--ink);background:transparent;outline:none;padding:6px 0;font:inherit;font-size:14px;color:var(--ink)}
 .tagq:focus-visible{outline:none;border-bottom-width:3px}
 .ic.snap{display:none;cursor:pointer}
+.only-touch{display:none !important}
+@media (pointer:coarse){.only-touch{display:inline-flex !important}}
 @media (pointer:coarse){.ic.snap{display:inline-flex}}   /* label-first adding: phones only */
 @keyframes drawerIn{from{transform:translateX(24px);opacity:0}to{transform:none;opacity:1}}
 /* iPhone zooms the page into any text box smaller than 16px: keep them all at 16px or more on touch screens */
@@ -281,7 +288,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   .tabs{padding:6px 16px 2px;gap:14px;overflow-x:auto;flex-wrap:nowrap}
   .main{padding:14px 16px 60px}
   .wall.s{--tile:96px}.wall.m{--tile:140px}.wall.l{--tile:200px}
-  .card{left:8px;width:calc(100% - 16px);max-height:calc(100% - 140px)}
+  .card{left:8px;width:calc(100% - 16px);max-height:calc(100% - 140px);box-shadow:0 0 0 8px var(--bg),0 18px 40px rgba(0,0,0,.18)}   /* a margin of page colour, so tabs behind don't peek out at the edges */
   .card-body{grid-template-columns:1fr;gap:16px}
   .card-side{flex-direction:row;flex-wrap:wrap;align-items:center}
   .card-cover,.card-cover img{width:90px}
@@ -289,13 +296,32 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
   .drawer{position:fixed;inset:0;width:auto;z-index:60;border-left:0;box-shadow:none;padding:calc(14px + env(safe-area-inset-top)) 16px 0;animation:drawerIn .22s ease-out}
   .drawer .tag{min-height:44px}
   /* card toolbar on phones: one row that scrolls sideways, instead of wrapping into two */
-  .card-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
-  .card-bar::-webkit-scrollbar{display:none}
-  .card-bar > *{flex:none}
-  .card-bar .entered,.card-bar #cardDot{display:none}
+  /* toolbar on phones: two rows, nothing to scroll. Rating, delete and close on top; writing tools spread across the second row */
+  .card-bar{flex-wrap:wrap;justify-content:space-between;row-gap:2px;padding:6px 8px 6px 4px}
+  .card-bar > *{flex:none;order:2}
+  .card-bar .stars{order:0;margin-right:auto}
+  .card-bar #delBtn,.card-bar #closeBtn{order:0;width:40px;height:40px}
+  .card-bar .cb-break{display:block;order:1;flex-basis:100%;height:1px;background:var(--line);margin:2px 0 2px 4px}
+  .card-bar .entered,.card-bar #cardDot,.card-bar .rule,.card-bar .spacer{display:none}
+  .card .card-bar .star{width:36px;height:40px}
+  .card-bar .star svg{width:22px;height:22px}
+  .card .card-bar .tb{width:30px;height:36px}
+  .card-bar .tb-by{width:auto;padding:0 6px}
+  .card .card-bar .hl{width:20px;height:20px;margin:0}
+  .card-bar [data-cmd="producer"]{display:none}   /* producer is in the tag menu, and "by " typed on line 2 still works */
+  .card-bar .pwrap{position:static}
+  .card-bar .pmenu{left:8px;right:8px;min-width:0}
   #menuBtn{display:inline-flex}
   .tagq{font-size:16px}
-  .card-side .cs-group{flex-direction:row;flex-wrap:wrap;gap:2px 16px;border-top:0;padding:2px 0}
+  /* card side on phones: small cover with the style dots beside it, then one row of actions you can swipe */
+  .card-side{display:grid !important;grid-template-columns:72px 1fr;gap:10px 14px;align-items:center}
+  .card-side .card-cover{grid-row:1;grid-column:1;width:72px}
+  .card-side > .cs-group{grid-row:1;grid-column:2;border-top:0;padding:0}
+  .card-side .cs-actions{grid-column:1 / -1;display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;padding:6px 0 2px;border-top:1px solid var(--line)}
+  .card-side .cs-actions::-webkit-scrollbar{display:none}
+  .card-side .cs-actions .cs-group{display:contents}
+  .card-side .cs-actions .txbtn{flex:none;font-size:14px}
+  .card-side .keys-wrap{display:none}
   .l-region{column-count:1}
   .l-preview{grid-template-columns:1fr}.pv{display:none}
   .l-preview .row{grid-template-columns:12px minmax(0,1fr) 44px}
@@ -494,3 +520,17 @@ body.dropping::after{content:"Drop to set the photo";position:fixed;inset:12px;b
 .gapsBtn{margin-left:auto;color:var(--ink)!important}
 @media (max-width:760px){.gaps{padding:4px 14px 40px}.gp-cover{width:100%;flex-direction:row;align-items:flex-start}.gp-cover .cover{width:150px;flex:none}.gp-keys{display:none}.gp-name{font-size:24px}}
 @media (max-width:760px){.card{resize:none}}
+
+/* smallest phones: tighten the toolbar's second row so it stays one line */
+@media (max-width:370px){
+  .card .card-bar{column-gap:1px}
+  .card .card-bar .tb{width:25px}
+  .card .card-bar .hl{width:18px;height:18px}
+  .card .card-bar .star{width:32px}
+}
+
+/* phones: notices sit inside the screen, with room for a thumb on their button */
+@media (max-width:760px){
+  .toast{left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));justify-content:space-between}
+  .toast button{flex:none;padding:8px 4px}
+}

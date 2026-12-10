@@ -380,7 +380,7 @@
       if (!(img.complete && img.naturalWidth)) img.addEventListener('load', () => applyCrop(img), { once: true });
     });
     $$('img[data-img]:not([src])', root).forEach(img => {
-      if (IO) { if (!img.dataset.watch) { img.dataset.watch = '1'; IO.observe(img); } return; }
+      if (IO && img.closest('#main')) { if (!img.dataset.watch) { img.dataset.watch = '1'; IO.observe(img); } return; }   // the card's own cover loads right away
       loadImg(img);
     });
   }
@@ -430,13 +430,21 @@
       const d = document.createElement('div'); ed.insertBefore(d, lead[0]); lead.forEach(n => d.appendChild(n));
       try { if (an && an !== ed && d.contains(an)) sel.collapse(an, ao); } catch (e) {}
     }
+    const sel = window.getSelection(), here = sel && sel.anchorNode && document.activeElement === ed ? blockOf(sel.anchorNode) : null;
     return Array.from(ed.children).map((b, i) => {
+      if (b.classList.contains('src')) return b.dataset.url || '';   // a source link (see srcChip)
       const t = (b.textContent || '').trim(), ty = lineType(t, i);
       if (b.getAttribute('data-t') !== ty) b.setAttribute('data-t', ty);
-      if (ty === 'link') { let h = ''; try { h = new URL(t).hostname.replace(/^www\./, ''); } catch (e) {} if (b.getAttribute('data-host') !== h) b.setAttribute('data-host', h); }
-      else if (b.hasAttribute('data-host')) b.removeAttribute('data-host');
+      if (ty === 'link' && b !== here) srcChip(b, t);   // a link you've finished typing or pasting becomes a chip
       return t;
     });
+  }
+  // Source links show as a small "↗ site" chip with its own × to remove it; the full address is kept in data-url.
+  function srcChip(b, url) {
+    let host = url; try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
+    b.className = 'src'; b.setAttribute('data-t', 'link'); b.dataset.url = url; b.setAttribute('contenteditable', 'false');
+    b.removeAttribute('data-host');
+    b.innerHTML = '<a href="' + esc(url) + '" target="_blank" rel="noopener" title="' + esc(url) + '">↗ ' + esc(host) + '</a><button type="button" class="src-x" aria-label="Remove this link" title="Remove link">×</button>';
   }
   function htmlFor(w) {
     const L = [esc(w.title + (w.vintages ? ' ' + w.vintages : ''))];
@@ -603,6 +611,7 @@
     row.addEventListener('pointermove', e => { const v = starAt(e); if (v) paintStars(v, true); });
     row.addEventListener('pointerleave', () => { if (!dragging) { const w = S.byId[S.open]; paintStars(w ? w.rating : 0, false); } });
     row.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') { dragging = true; row.setPointerCapture(e.pointerId); const v = starAt(e); if (v) paintStars(v, true); } });
+    row.addEventListener('pointercancel', () => { dragging = false; const w = S.byId[S.open]; paintStars(w ? w.rating : 0, false); });   // a swipe that turned into a scroll sets nothing
     row.addEventListener('pointerup', e => {
       if (!dragging) return; dragging = false;
       const t = document.elementFromPoint(e.clientX, e.clientY), v = t && t.closest('#stars') ? starAt({ target: t, clientX: e.clientX }) : 0;
@@ -757,7 +766,22 @@
     await new Promise(ok => setTimeout(ok, 150));
     await setPhoto(f);
     try { const first = ed.firstElementChild, r = document.createRange(); r.selectNodeContents(first); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); ed.focus(); } catch (err) {}
-    toast('Photo saved. Type the wine’s name over “New wine”.');
+    S.quick = S.open;
+    toast('Type the name, then Return for a few words on taste.');
+  });
+  // Quick capture: on a wine just started from the camera, Return after the name starts a "~ " taste line.
+  ed.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.shiftKey || !S.quick || S.quick !== S.open || MK.mode) return;
+    const s = window.getSelection(), b = s && blockOf(s.anchorNode);
+    if (!b || b !== ed.firstElementChild) return;
+    S.quick = null;
+    setTimeout(() => {
+      const c = blockOf(window.getSelection().anchorNode);
+      if (!c || c === ed.firstElementChild || (c.textContent || '').trim()) return;
+      c.textContent = '~\u00a0';
+      const r = document.createRange(); r.selectNodeContents(c); r.collapse(false); s.removeAllRanges(); s.addRange(r);
+      edited();
+    }, 60);
   });
   async function setPhoto(file) {
     const w = S.byId[S.open] || S.byId[S.gap]; if (!w || !file || !/^image\//.test(file.type)) return;
@@ -1261,25 +1285,52 @@
   let plainPaste = false;
   ed.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || '').toLowerCase() === 'v') plainPaste = true; }, true);
   ed.addEventListener('click', e => {   // a source line opens its page
-    const b = e.target.closest && e.target.closest('div[data-t="link"]');
-    if (b && b.parentNode === ed && String(window.getSelection()).length === 0) { const u = (b.textContent || '').trim(); if (/^https?:\/\//.test(u)) window.open(u, '_blank'); }
+    const b = e.target.closest && e.target.closest('.src');
+    if (!b || b.parentNode !== ed) return;
+    e.preventDefault();
+    if (e.target.closest('.src-x')) { b.remove(); if (!ed.children.length) ed.innerHTML = '<div><br></div>'; edited(); return; }
+    const u = b.dataset.url || ''; if (/^https?:\/\//.test(u)) openWeb(u);
   });
   async function addSource() {
     const id = S.open, url = await ST.clipSource();
     if (!url || S.open !== id) return;
     const key = u => u.replace(/[?#].*$/, '').replace(/\/$/, '');
-    if (Array.from(ed.children).some(b => b.getAttribute('data-t') === 'link' && key((b.textContent || '').trim()) === key(url))) return;   // already noted
+    if (Array.from(ed.children).some(b => b.getAttribute('data-t') === 'link' && key(b.dataset.url || (b.textContent || '').trim()) === key(url))) return;   // already noted
     const sel = window.getSelection(), b = sel && sel.anchorNode ? blockOf(sel.anchorNode) : ed.lastElementChild;
     const line = document.createElement('div'); line.textContent = url;
     if (b) b.after(line); else ed.appendChild(line);
     if (!line.nextElementSibling) { const n = document.createElement('div'); n.innerHTML = '<br>'; line.after(n); }   // keep typing off the link line
     edited();
   }
+  // On iPhone a google.com link jumps into the Google app (where photos can't be copied); x-safari-https opens it in Safari instead (iOS 17+).
+  const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function openWeb(url) {
+    if (IOS && /^https:\/\//.test(url)) { const a = document.createElement('a'); a.href = 'x-safari-' + url; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove(); return; }
+    window.open(url, '_blank');
+  }
   function findPhoto(w) {
     const q = [w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ');
-    window.open('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q), '_blank');
-    toast('Drag the photo you like onto VINDEX.');
+    openWeb('https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(q));
+    if (IOS || touch) { S.photoHunt = w.id; toast('In Safari: tap a photo, then press and hold it and choose Copy. Come back and it goes straight on.', null, null, 6000); }
+    else toast('Drag the photo you like onto VINDEX.');
   }
+  // One tap: whatever photo is on the clipboard becomes this wine's cover (iOS shows its own small "Paste" bubble to allow it).
+  async function pastePhoto() {
+    if (!(navigator.clipboard && navigator.clipboard.read)) { toast('Press and hold in the note and choose Paste.'); return; }
+    try {
+      const items = await navigator.clipboard.read();
+      for (const it of items) {
+        const type = it.types.find(t => /^image\//.test(t));
+        if (type) { const blob = await it.getType(type); await setPhoto(new File([blob], 'photo', { type })); S.photoHunt = null; toast('Photo added.'); return; }
+      }
+      toast('There’s no photo on the clipboard. In Safari, press and hold the photo and choose Copy.', null, null, 5000);
+    } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t read the clipboard. Press and hold in the note and choose Paste.'); }
+  }
+  $('#pastePhoto').addEventListener('click', pastePhoto);
+  document.addEventListener('visibilitychange', () => {   // back from Safari after Find photo: offer to paste it
+    if (document.hidden || !S.photoHunt || S.photoHunt !== S.open) return;
+    setTimeout(() => toast('Got a photo copied?', 'Paste photo', pastePhoto, 9000), 350);
+  });
   $('#findPhoto').addEventListener('click', () => { const w = S.byId[S.open]; if (w) findPhoto(w); });
 
   // ---------- marks: a menu of line marks, and suggestions from what you've already written ----------
@@ -1526,7 +1577,7 @@
   // ---------- research: look a wine up, then clip notes and a photo from shop and importer pages ----------
   function lookUp(w) {
     const q = [w.producer, w.title, firstVintage(w)].filter(Boolean).join(' ');
-    window.open('https://www.google.com/search?q=' + encodeURIComponent(q + ' wine'), '_blank');
+    openWeb('https://www.google.com/search?q=' + encodeURIComponent(q + ' wine'));
     toast(ST.clip ? 'Copy a good page’s link, then click Clip copied link.' : 'On a good page, tap Share › Send to VINDEX.');
   }
   const CL = { c: null, pick: -1, wine: null };

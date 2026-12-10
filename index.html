@@ -106,14 +106,17 @@
       <span class="dot" id="cardDot"></span>
       <span class="entered" id="entered"></span>
       <button class="tb" id="delBtn" title="Delete this wine" aria-label="Delete this wine"><svg viewBox="0 0 18 18" width="17" height="17"><path d="M3 4.5H15M7 4.5V2.5H11V4.5M4.5 4.5L5.5 15.5H12.5L13.5 4.5"/></svg></button>
+      <span class="cb-break"></span>
       <button class="tb" id="closeBtn" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M2 2L14 14M14 2L2 14"/></svg></button>
     </div>
     <div class="card-body">
       <div class="ed" id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Wine note" spellcheck="false"></div>
       <div class="card-side">
         <div class="card-cover" id="cardCover"></div>
+        <div class="cs-actions">
         <div class="cs-group" aria-label="Photo">
           <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11.5L5.5 7.5L9 11L11 9L14.5 12.5"/><circle cx="11" cy="6" r="1.2"/></svg><span id="photoLabel">Find photo</span></button>
+          <button class="txbtn only-touch" id="pastePhoto" title="Use the photo you copied"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="3.5" y="2.5" width="9" height="12"/><path d="M6 2.5V1.5H10V2.5"/><path d="M5.5 11.5L7.5 9L9 10.5L10.5 9L11 11.5Z"/></svg>Paste photo</button>
           <label class="txbtn" title="Use a photo from this computer"><input type="file" accept="image/*" id="photoInput" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 10.5V1.5M4.5 5L8 1.5L11.5 5M1.5 9.5V14.5H14.5V9.5"/></svg>Choose file</label>
           <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 1V12H15M1 4H12V15"/></svg>Adjust framing</button>
           <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 4H4.5L11 12H14.5M1 12H4.5L6.8 9.2M9.2 6.8L11 4H14.5M12.5 2L14.5 4L12.5 6M12.5 10L14.5 12L12.5 14"/></svg>Shuffle cover</button>
@@ -125,6 +128,7 @@
         </div>
         <div class="cs-group" aria-label="Share">
           <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 1.5H13V14.5H3Z M5.8 5H10.2M5.8 8H10.2M5.8 11H8.5"/></svg>Info sheet</button>
+        </div>
         </div>
         <div class="cs-group"><div class="hues" id="hues" role="group" aria-label="Style"></div></div>
         <details class="keys-wrap"><summary>Marks and shortcuts</summary>
