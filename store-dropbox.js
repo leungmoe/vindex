@@ -363,6 +363,26 @@
       }).sort((a, b) => b.at - a.at);
       return { backups, where: place() + ' › backups' };
     },
+    // A photo by its web address: Dropbox fetches it for us (the phone can't, most sites block that), we read it back, then tidy up.
+    async fetchImage(url) {
+      if (!/^https?:\/\//.test(url)) throw new Error('not a web address');
+      const path = FOLDER + '/.incoming/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let j = await rpc('files/save_url', { path, url });
+      for (let i = 0; i < 30 && j && j['.tag'] === 'async_job_id'; i++) {
+        await new Promise(ok => setTimeout(ok, i < 5 ? 400 : 1000));
+        const s = await rpc('files/save_url/check_job_status', { async_job_id: j.async_job_id });
+        if (s['.tag'] === 'complete') { j = s; break; }
+        if (s['.tag'] === 'failed') throw new Error('Dropbox couldn’t get that photo');
+      }
+      try {
+        const d = await download(path, true); if (!d) throw new Error('photo missing');
+        const head = new Uint8Array(await d.body.slice(0, 12).arrayBuffer()), hx = Array.from(head.slice(0, 4)).map(b => b.toString(16).padStart(2, '0')).join('');
+        const type = hx.startsWith('ffd8') ? 'image/jpeg' : hx === '89504e47' ? 'image/png' : hx === '47494638' ? 'image/gif'
+          : (hx === '52494646' && String.fromCharCode(...head.slice(8, 12)) === 'WEBP') ? 'image/webp' : String.fromCharCode(...head.slice(4, 12)).indexOf('ftypavif') === 0 ? 'image/avif' : '';
+        if (!type) throw new Error('not an image');
+        return new Blob([d.body], { type });
+      } finally { rpc('files/delete_v2', { path }).catch(() => {}); }
+    },
     async restore(name) {
       await this.backupNow(false).catch(() => {});
       const d = await download(FOLDER + '/backups/' + name);

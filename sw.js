@@ -1,7 +1,7 @@
 // Keeps the iPhone app instant and working offline. Bump VERSION when the app files change.
 // The app always opens from the copy saved on the phone (no waiting on the network). In the background it
 // checks GitHub for newer files; if any changed, the open app offers a reload. Error pages are never saved.
-const VERSION = 'vindex-13';
+const VERSION = 'vindex-14';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'cover.js', 'frame.js', 'sheet.js', 'entry.js', 'csv.js', 'tidy-v1.json', 'store-dropbox.js', 'manifest.webmanifest',
   'fonts/archivo.woff2', 'fonts/archivo-ext.woff2', 'fonts/fraunces.woff2', 'fonts/fraunces-italic.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 const tell = msg => self.clients.matchAll({ includeUncontrolled: true }).then(cs => cs.forEach(c => c.postMessage(msg)));

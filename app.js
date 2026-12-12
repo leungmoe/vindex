@@ -1272,6 +1272,8 @@
     if (img) { e.preventDefault(); setPhoto(img); return; }
     e.preventDefault();
     const pasted = String(cd.getData('text/plain') || '').trim();
+    const pic = /^https?:\/\/\S+$/.test(pasted) ? photoSrc(cd.getData('text/html'), pasted) : '';
+    if (pic) { photoFromURL(pic); return; }   // a photo's address (or Google Images' link to one) becomes the cover
     if (ST.clip && /^https?:\/\/\S+$/.test(pasted) && !/\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(pasted)) { clipURL(pasted); return; }
     const lines = String(cd.getData('text/plain') || '').replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n');
     cmd('defaultParagraphSeparator', 'div');
@@ -1318,11 +1320,16 @@
   async function pastePhoto() {
     if (!(navigator.clipboard && navigator.clipboard.read)) { toast('Press and hold in the note and choose Paste.'); return; }
     try {
-      const items = await navigator.clipboard.read();
+      const items = await navigator.clipboard.read(), text = async t => { for (const it of items) if (it.types.indexOf(t) >= 0) { try { return await (await it.getType(t)).text(); } catch (e) {} } return ''; };
       for (const it of items) {
         const type = it.types.find(t => /^image\//.test(t));
-        if (type) { const blob = await it.getType(type); await setPhoto(new File([blob], 'photo', { type })); S.photoHunt = null; toast('Photo added.'); return; }
+        if (type) { const blob = await it.getType(type); await setPhoto(new File([blob], 'photo', { type: blob.type || type })); S.photoHunt = null; toast('Photo added.'); return; }
       }
+      // No picture itself, but often its address (or Google's link to it) came along with the copy.
+      const html = await text('text/html'), link = ((await text('text/uri-list')) || (await text('text/plain'))).split(/\r?\n/).map(x => x.trim()).find(x => x && x[0] !== '#') || '';
+      const src = photoSrc(html, link);
+      if (src) { S.photoHunt = null; photoFromURL(src); return; }
+      if (/^https?:\/\//.test(link)) { toast('That copied a link, not the photo. Open the photo, press and hold the picture itself and choose Copy.', null, null, 6000); return; }
       toast('There’s no photo on the clipboard. In Safari, press and hold the photo and choose Copy.', null, null, 5000);
     } catch (e) { if (e && e.name !== 'NotAllowedError') toast('Couldn’t read the clipboard. Press and hold in the note and choose Paste.'); }
   }
@@ -1698,26 +1705,31 @@
   document.addEventListener('dragenter', e => { if (!dropTarget() || innerDrag || !photoDrag(e.dataTransfer)) return; dragDepth++; document.body.classList.add('dropping'); });
   document.addEventListener('dragleave', () => { if (!dragDepth) return; dragDepth--; if (!dragDepth) document.body.classList.remove('dropping'); });
   document.addEventListener('dragover', e => { if (!dropTarget() || innerDrag || !photoDrag(e.dataTransfer)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  // The photo a copy or drag points at: Google's full-size original, the page's largest version, or a plain picture address.
+  const isPicURL = u => /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u) || /^https:\/\/encrypted-tbn\d\.gstatic\.com\/images\?/i.test(u);
+  function photoSrc(html, link) {
+    let src = '';
+    const g = (link || '').match(/^https?:\/\/(www\.)?google\.[^/]+\/imgres\?(.*)$/i);
+    if (g) src = new URLSearchParams(g[2]).get('imgurl') || '';
+    if (!src && html) {
+      const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src], img[srcset]');
+      if (img) {
+        const set = (img.getAttribute('srcset') || '').split(',').map(x => x.trim().split(/\s+/)).filter(x => x[0]).map(x => ({ u: x[0], w: parseFloat(x[1]) || 0 })).sort((a, b) => b.w - a.w);
+        src = set.length && set[0].w ? set[0].u : img.getAttribute('src') || '';
+        if (src && !/^(https?:|data:|blob:)/.test(src)) { try { src = new URL(src, link || location.href).href; } catch (e) {} }
+      }
+    }
+    if (!src && isPicURL(link || '')) src = link;
+    return src;
+  }
   document.addEventListener('drop', e => {
     dragDepth = 0; document.body.classList.remove('dropping');
     if (!dropTarget() || innerDrag) return;
     const dt = e.dataTransfer, f = Array.from(dt.files || []).find(x => /^image\//.test(x.type));
     if (f) { e.preventDefault(); e.stopPropagation(); setPhoto(f); return; }
     // Dragging is for photos: a dragged picture becomes the cover. (To clip a page's notes, paste its link instead.)
-    let src = '';
     const html = dt.getData('text/html'), link = (dt.getData('text/uri-list') || '').split(/\r?\n/).find(x => x && x[0] !== '#') || '';
-    const isPic = u => /\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(u);
-    const g = link.match(/^https?:\/\/(www\.)?google\.[^/]+\/imgres\?(.*)$/i);   // Google Images carries the full-size address
-    if (g) src = new URLSearchParams(g[2]).get('imgurl') || '';
-    if (!src && html) {
-      const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src], img[srcset]');
-      if (img) {   // the largest version the page offers, not the thumbnail on screen
-        const set = (img.getAttribute('srcset') || '').split(',').map(x => x.trim().split(/\s+/)).filter(x => x[0]).map(x => ({ u: x[0], w: parseFloat(x[1]) || 0 })).sort((a, b) => b.w - a.w);
-        src = set.length && set[0].w ? set[0].u : img.getAttribute('src') || '';
-        if (src && !/^(https?:|data:|blob:)/.test(src)) { try { src = new URL(src, link || location.href).href; } catch (e) {} }
-      }
-    }
-    if (!src && isPic(link)) src = link;
+    const src = photoSrc(html, link);
     if (!src && /^https?:/i.test(link) && S.open && ST.clip && !e.target.closest('#ed')) { e.preventDefault(); e.stopPropagation(); toast('To clip a page’s notes, paste its link into the note.'); return; }
     if (!src) return; // plain text: let it drop into the note as usual
     e.preventDefault(); e.stopPropagation();
@@ -1731,8 +1743,8 @@
       else if (ST.fetchImage) blob = await ST.fetchImage(src);
       else blob = await (await fetch(src)).blob();
       if (!blob || !/^image\//.test(blob.type)) throw new Error('not an image');
-      await setPhoto(blob);
-    } catch (err) { toast('Couldn’t get that photo. Try saving it, then drag the file in.'); }
+      await setPhoto(blob); toast('Photo added.');
+    } catch (err) { toast(touch ? 'Couldn’t get that photo. Try a different result, or Save to Photos and use Choose file.' : 'Couldn’t get that photo. Try saving it, then drag the file in.', null, null, 5000); }
   }
   // View shortcuts: ⌘1 small, ⌘2 medium, ⌘3 large covers, ⌘4 list (the Mac app's View menu has them too).
   window.__vxGaps = () => { if (S.gaps) exitGaps(); else enterGaps(); };
