@@ -115,39 +115,45 @@
         <div class="card-cover" id="cardCover"></div>
         <div class="cs-actions">
         <div class="cs-group" aria-label="Photo">
-          <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11.5L5.5 7.5L9 11L11 9L14.5 12.5"/><circle cx="11" cy="6" r="1.2"/></svg><span id="photoLabel">Find photo</span></button>
-          <button class="txbtn only-touch" id="pastePhoto" title="Use the photo you copied"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="3.5" y="2.5" width="9" height="12"/><path d="M6 2.5V1.5H10V2.5"/><path d="M5.5 11.5L7.5 9L9 10.5L10.5 9L11 11.5Z"/></svg>Paste photo</button>
-          <label class="txbtn" title="Use a photo from this computer"><input type="file" accept="image/*" id="photoInput" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 10.5V1.5M4.5 5L8 1.5L11.5 5M1.5 9.5V14.5H14.5V9.5"/></svg>Choose file</label>
-          <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 1V12H15M1 4H12V15"/></svg>Adjust framing</button>
-          <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 4H4.5L11 12H14.5M1 12H4.5L6.8 9.2M9.2 6.8L11 4H14.5M12.5 2L14.5 4L12.5 6M12.5 10L14.5 12L12.5 14"/></svg>Shuffle cover</button>
+          <button class="txbtn" id="findPhoto" title="Search Google Images for this wine, then drag a photo onto VINDEX"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M1.5 11.5L5.5 7.5L9 11L11 9L14.5 12.5"/><circle cx="11" cy="6" r="1.2"/></svg><span class="lb" id="photoLabel">Find photo</span></button>
+          <button class="txbtn only-touch" id="pastePhoto" title="Use the photo you copied"><svg viewBox="0 0 16 16" width="16" height="16"><rect x="3.5" y="2.5" width="9" height="12"/><path d="M6 2.5V1.5H10V2.5"/><path d="M5.5 11.5L7.5 9L9 10.5L10.5 9L11 11.5Z"/></svg><span class="lb">Paste photo</span></button>
+          <label class="txbtn" title="Use a photo from this computer"><input type="file" accept="image/*" id="photoInput" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M8 10.5V1.5M4.5 5L8 1.5L11.5 5M1.5 9.5V14.5H14.5V9.5"/></svg><span class="lb">Choose file</span></label>
+          <button class="txbtn" id="frameBtn" hidden><svg viewBox="0 0 16 16" width="16" height="16"><path d="M4 1V12H15M1 4H12V15"/></svg><span class="lb">Adjust framing</span></button>
+          <button class="txbtn" id="shuffleBtn"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M1 4H4.5L11 12H14.5M1 12H4.5L6.8 9.2M9.2 6.8L11 4H14.5M12.5 2L14.5 4L12.5 6M12.5 10L14.5 12L12.5 14"/></svg><span class="lb">Shuffle cover</span></button>
         </div>
         <div class="cs-group" aria-label="Research">
-          <button class="txbtn" id="lookupBtn" title="Search Google for this wine (producer, name, vintage)"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="6.5" cy="6.5" r="5"/><path d="M10.2 10.2L14.8 14.8"/></svg>Look up</button>
-          <button class="txbtn" id="clipBtn" title="Copy a shop or importer page’s link, then click: pick the notes and photo to keep"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M6.5 9.5L9.5 6.5M7.5 3.5L9 2A3 3 0 0 1 14 6.9L12.5 8.5M8.5 12.5L7 14A3 3 0 0 1 2 9.1L3.5 7.5"/></svg>Clip copied link</button>
+          <button class="txbtn" id="lookupBtn" title="Search Google for this wine (producer, name, vintage)"><svg viewBox="0 0 16 16" width="16" height="16"><circle cx="6.5" cy="6.5" r="5"/><path d="M10.2 10.2L14.8 14.8"/></svg><span class="lb">Look up</span></button>
+          <button class="txbtn" id="clipBtn" title="Copy a shop or importer page’s link, then click: pick the notes and photo to keep"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M6.5 9.5L9.5 6.5M7.5 3.5L9 2A3 3 0 0 1 14 6.9L12.5 8.5M8.5 12.5L7 14A3 3 0 0 1 2 9.1L3.5 7.5"/></svg><span class="lb">Clip copied link</span></button>
           <button class="txbtn inboxbtn" id="inboxBtn" hidden></button>
         </div>
         <div class="cs-group" aria-label="Share">
-          <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 1.5H13V14.5H3Z M5.8 5H10.2M5.8 8H10.2M5.8 11H8.5"/></svg>Info sheet</button>
+          <button class="txbtn" id="sheetBtn" title="A picture of this wine’s details and notes, to send to the team"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M3 1.5H13V14.5H3Z M5.8 5H10.2M5.8 8H10.2M5.8 11H8.5"/></svg><span class="lb">Info sheet</span></button>
         </div>
         </div>
         <div class="cs-group"><div class="hues" id="hues" role="group" aria-label="Style"></div></div>
-        <details class="keys-wrap"><summary>Marks and shortcuts</summary>
-        <dl class="keys" aria-label="Typing marks and shortcuts">
-          <kbd>#</kbd><span><i class="sw" style="background:#FFDDB0"></i>Grapes</span>
-          <kbd>@</kbd><span><i class="sw" style="background:#CDE6FF"></i>Region, country</span>
-          <kbd>~</kbd><span><i class="sw" style="background:#D7F25B"></i>Tasting</span>
-          <kbd>&gt;</kbd><span><i class="sw" style="background:#FFD3DC"></i>Who it’s for</span>
-          <kbd>+</kbd><span><i class="sw" style="background:#E2DBFF"></i>Notes for the sheet</span>
-          <kbd>%</kbd><span><i class="sw" style="background:#D3EFDD"></i>Drank at (place, date)</span>
-          <kbd>by</kbd><span>Producer (line 2)</span>
-          <kbd>-</kbd><span>List</span>
-          <kbd>---</kbd><span>Divider</span>
-          <kbd class="k2">⌘⇧H</kbd><span>Highlight; again to change color</span>
-          <kbd class="k2">⌘⇧P</kbd><span>Selection becomes producer</span>
-          <kbd class="k2">⌘Z</kbd><span>Undo</span>
-          <kbd>/</kbd><span>At the start of a line: pick a mark</span>
-        </dl>
-        </details>
+        <div class="keys-wrap" aria-label="Typing marks and shortcuts">
+          <div class="marks">
+            <span title="Grapes, e.g. #gamay #pinot noir"><kbd style="background:#FFDDB0">#</kbd>Grapes</span>
+            <span title="Region, country, e.g. @Loire, France"><kbd style="background:#CDE6FF">@</kbd>Region</span>
+            <span title="Your tasting notes"><kbd style="background:#D7F25B">~</kbd>Tasting</span>
+            <span title="Who it’s for"><kbd style="background:#FFD3DC">&gt;</kbd>Who for</span>
+            <span title="Notes for the info sheet"><kbd style="background:#E2DBFF">+</kbd>Sheet</span>
+            <span title="Drank at: place, then the date"><kbd style="background:#D3EFDD">%</kbd>Drank at</span>
+            <span title="Producer, on line 2"><kbd>by</kbd>Producer</span>
+            <span title="At the start of a line: pick a mark"><kbd>/</kbd>Pick</span>
+            <span title="A list item"><kbd>-</kbd>List</span>
+            <span title="A divider line"><kbd>---</kbd>Divider</span>
+          </div>
+          <div class="more-keys" tabindex="0">
+            <span class="mk-h">⌘ Shortcuts</span>
+            <dl class="keys">
+              <kbd class="k2">⌘⇧H</kbd><span>Highlight; again for the next color</span>
+              <kbd class="k2">⌘⇧P</kbd><span>Selection becomes producer</span>
+              <kbd class="k2">⌘⇧V</kbd><span>Paste as plain text</span>
+              <kbd class="k2">⌘Z</kbd><span>Undo</span>
+            </dl>
+          </div>
+        </div>
       </div>
     </div>
   </section>

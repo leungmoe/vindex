@@ -558,3 +558,31 @@ body.dropping::after{content:"Drop to set the photo";position:fixed;inset:12px;b
 .ph-shops input{width:min(360px,40vw);font:500 13px var(--ui);padding:6px 8px;border:1.5px solid var(--line2);background:var(--white);color:var(--ink)}
 @media (max-width:760px){.ph-row{grid-template-columns:1fr}.ph-shops{margin-left:0;width:100%}.ph-shops input{flex:1;width:auto}}
 
+/* Card side on the Mac: actions as a 3-wide grid of icons whose names show on hover; one row of style dots; the marks always in view, compact */
+@media (min-width:761px){
+  .card-side{gap:0}
+  .cs-actions{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;padding:8px 0 6px;border-top:1px solid var(--line)}
+  .card-cover + .cs-actions{border-top:0}
+  .cs-actions .cs-group{display:contents}
+  .cs-actions .txbtn{justify-content:center;width:100%;height:34px;gap:0}
+  .cs-actions .txbtn:hover,.cs-actions .txbtn:focus-visible{background:var(--line);text-decoration:none}
+  .cs-actions .txbtn svg{width:19px;height:19px}
+  .cs-actions .lb{position:absolute;left:0;right:0;top:calc(100% - 4px);z-index:4;display:none;padding:5px 8px;background:var(--ink);color:var(--paper);font:600 13px/1.2 var(--ui);font-stretch:75%;text-align:center;white-space:normal;pointer-events:none}
+  .cs-actions .txbtn:hover .lb,.cs-actions .txbtn:focus-visible .lb{display:block}
+  .cs-actions .inboxbtn{order:9;grid-column:1 / -1;justify-content:flex-start;height:auto;padding:4px 0;font-size:13px;white-space:normal;text-align:left}
+  .card-side > .cs-group{padding:8px 0}
+  .hues{flex-wrap:nowrap;gap:6px;padding:0 0 0 3px}
+  .hue{width:19px;height:19px;flex:none}
+  .hue.on{box-shadow:0 0 0 2px var(--paper),0 0 0 3.5px var(--ink)}
+  .hue svg{width:12px;height:12px}
+  .keys-wrap{border-top:1px solid var(--line);padding:9px 0 0}
+  .marks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 6px;font:500 12.5px/1.2 var(--ui);font-stretch:75%;color:var(--txt)}
+  .marks span{display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;cursor:default}
+  .marks kbd{flex:none;min-width:20px;height:18px;display:inline-flex;align-items:center;justify-content:center;padding:0 3px;border:1px solid var(--line2);background:var(--white);font:700 11px var(--ui);color:var(--ink)}
+  .more-keys{margin-top:9px;outline:0}
+  .more-keys .mk-h{font:600 12.5px var(--ui);font-stretch:75%;color:var(--mut);cursor:default}
+  .more-keys .keys{max-height:0;overflow:hidden;padding-top:0;transition:max-height .2s ease,padding .2s ease;grid-template-columns:auto 1fr;gap:5px 8px}
+  .more-keys:hover .keys,.more-keys:focus-within .keys{max-height:160px;padding-top:7px}
+  .more-keys:hover .mk-h,.more-keys:focus-within .mk-h{color:var(--ink)}
+}
+
