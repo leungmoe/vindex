@@ -34,7 +34,7 @@
       { bg: I, a: '#D7F25B', b: '#E4E5DF', c: P, ink: P }
     ]
   };
-  const HUE = { Red: 'red', White: 'white', Orange: 'orange', 'Rosé': 'rose' };
+  const HUE = { Red: 'red', White: 'white', Orange: 'orange', 'Rosé': 'rose', 'Field blend': 'red' };
   function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
   function mulberry(a) { return function () { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const f = n => Math.round(n * 10) / 10;
@@ -96,7 +96,9 @@
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   // Wine style colours, shared by the whole app: the same soft family as the highlight colours, one step deeper
   // so they read as marks (and red stays clearly apart from rosé).
-  const STYLE = window.VX_STYLE = { Red: '#E8737F', White: '#EEE6A2', Orange: '#F7B066', 'Rosé': '#F6B9CF' };
+  // Field blend is red and white grown and made together, so its mark is split between the two (a CSS background; canvas draws it with VX_SPLIT).
+  const STYLE = window.VX_STYLE = { Red: '#E8737F', White: '#EEE6A2', Orange: '#F7B066', 'Rosé': '#F6B9CF', 'Field blend': 'linear-gradient(135deg,#E8737F 50%,#EEE6A2 50%)' };
+  window.VX_SPLIT = { 'Field blend': ['#E8737F', '#EEE6A2'] };
   const BUBBLES = '<svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="4.2" cy="9.6" r="2.7"/><circle cx="9.8" cy="9.9" r="2"/><circle cx="7.6" cy="3.9" r="2.2"/></svg>';
 
   // Band colours: keep the label's hue, but make sure the text reads. Text is paper on dark bands and ink on light ones;
@@ -124,7 +126,7 @@
   };
   // The name band every tile shares. Fixed type sizes, whatever the length of the text.
   // Everything sits on the band's bottom edge: producer, then the name; vintage and style mark close the last line on the right.
-  const STYLE_NAME = { Red: 'Red', White: 'White', Orange: 'Orange', 'Rosé': 'Rosé' };
+  const STYLE_NAME = { Red: 'Red', White: 'White', Orange: 'Orange', 'Rosé': 'Rosé', 'Field blend': 'Field blend' };
   // The band under every cover, in the label's colour: producer, wine name, grapes, then style and vintage. Same type sizes on every tile.
   function band(o, bg, ink) {
     const style = [o.fizz ? 'Sparkling' : '', STYLE_NAME[o.hue] || ''].filter(Boolean).join(' ');

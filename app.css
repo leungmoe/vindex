@@ -7,7 +7,7 @@
   --bg:#F2F2EE;--paper:#FBFBF8;--white:#FFFFFF;--ink:#17181A;--txt:#2A2C2F;--mut:#4B4E52;
   --line:#D4D5CE;--line2:#C9CAC4;--side:#E9E9E3;--bar:#F4F4EF;--stone:#E3E4DE;
   --acc:#B8F23A;--acc2:#E9F7BF;--ok:#4E8A00;--warn:#E0A100;--bad:#D62F2F;
-  --red:#E8737F;--whitew:#EEE6A2;--orange:#F7B066;--rose:#F6B9CF;
+  --red:#E8737F;--whitew:#EEE6A2;--orange:#F7B066;--rose:#F6B9CF;--field:linear-gradient(135deg,#E8737F 50%,#EEE6A2 50%);
   --ui:'Archivo',system-ui,sans-serif;--notes:'Fraunces',Georgia,serif;
 }
 *{box-sizing:border-box}
@@ -534,3 +534,27 @@ body.dropping::after{content:"Drop to set the photo";position:fixed;inset:12px;b
   .toast{left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));justify-content:space-between}
   .toast button{flex:none;padding:8px 4px}
 }
+
+/* Find missing photos */
+.ph-box{width:min(1000px,100%);height:min(780px,100%)}
+.ph-list{overflow:auto;min-height:0;flex:1;padding:4px 18px}
+.ph-row{display:grid;grid-template-columns:210px minmax(0,1fr) auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.ph-name{font:800 16px/1.15 var(--ui);font-stretch:75%}
+.ph-name small{display:block;font:500 13px var(--ui);font-stretch:75%;color:var(--mut);margin-bottom:2px}
+.ph-name span{font-weight:500;color:var(--mut)}
+.ph-cands{display:flex;gap:10px;overflow-x:auto;align-items:center;min-height:30px}
+.ph-c{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px;border:1.5px solid var(--line2);background:var(--white);cursor:pointer}
+.ph-c img{height:112px;width:84px;object-fit:contain;background:var(--white)}
+.ph-c span{font:500 11px var(--ui);font-stretch:75%;color:var(--mut);max-width:84px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ph-c:hover,.ph-c:focus-visible{border-color:var(--ink)}
+.ph-c.sure{border-color:var(--ink)}
+.ph-c.sure span{color:var(--ink)}
+.ph-c.busy{opacity:.5;cursor:progress}
+.ph-msg{font:500 14px var(--ui);font-stretch:75%;color:var(--mut)}
+.ph-ok{color:var(--ink)}
+.ph-ok::before{content:"✓ "}
+.ph-empty{padding:30px 0;font:500 15px var(--ui);color:var(--mut)}
+.ph-shops{display:flex;align-items:center;gap:8px;margin-left:auto;font:500 13px var(--ui);font-stretch:75%;color:var(--mut)}
+.ph-shops input{width:min(360px,40vw);font:500 13px var(--ui);padding:6px 8px;border:1.5px solid var(--line2);background:var(--white);color:var(--ink)}
+@media (max-width:760px){.ph-row{grid-template-columns:1fr}.ph-shops{margin-left:0;width:100%}.ph-shops input{flex:1;width:auto}}
+

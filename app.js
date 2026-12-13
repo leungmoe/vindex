@@ -8,9 +8,9 @@
   const keyOf = x => fold(x).replace(/[^a-z0-9]/g, '');
   const cap = x => String(x).replace(/(^|[\s\-'’])([a-zà-ÿ])/g, (m, a, b) => a + b.toUpperCase());
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const COLORS = ['All', 'Red', 'White', 'Orange', 'Rosé', 'Sparkling', 'No color'];
-  const DOT = { Red: 'var(--red)', White: 'var(--whitew)', Orange: 'var(--orange)', 'Rosé': 'var(--rose)' };
-  const HUES = ['Red', 'White', 'Orange', 'Rosé'];
+  const COLORS = ['All', 'Red', 'White', 'Orange', 'Rosé', 'Field blend', 'Sparkling', 'No color'];
+  const DOT = { Red: 'var(--red)', White: 'var(--whitew)', Orange: 'var(--orange)', 'Rosé': 'var(--rose)', 'Field blend': 'var(--field)' };
+  const HUES = ['Red', 'White', 'Orange', 'Rosé', 'Field blend'];
   const STAR = '<svg viewBox="0 0 20 20"><path d="M10 2.6L12.2 7.4L17.4 7.9L13.5 11.4L14.6 16.6L10 13.9L5.4 16.6L6.5 11.4L2.6 7.9L7.8 7.4Z"/></svg>';
   const X10 = '<svg viewBox="0 0 10 10"><path d="M1 1L9 9M9 1L1 9" fill="none"/></svg>';
   const PREFS = 'vindex-prefs';
@@ -730,7 +730,7 @@
       '<span class="ph">↩ adds it like this · ⌥↩ adds it as typed</span>';
     box.hidden = false;
   }
-  function addWine(raw, asTyped) {
+  function addWine(raw, asTyped, more) {   // more: the rest of a pasted block, one line each (by …, @…, #…, notes, links)
     raw = raw.trim(); if (!raw) return;
     $('#parse').hidden = true;
     const p = asTyped || !window.VXEntry ? null : parseEntry(raw);
@@ -738,7 +738,7 @@
     let t = raw.replace(/\b(19|20)\d\d\b/g, '').replace(/\s+/g, ' ').trim() || raw;
     if (t === t.toLowerCase()) t = cap(t);
     const low = fold(raw);
-    const color = p ? p.color : /ros[eé]|rosato|rosado/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact/.test(low) ? 'Orange' : /\bblanc\b|bianco|\bwhite\b|blanco/.test(low) ? 'White' : /\brouge\b|rosso|\bred\b|tinto/.test(low) ? 'Red' : '';
+    const color = p ? p.color : /field[- ]blend|gemischter satz|co-?planted/.test(low) ? 'Field blend' : /ros[eé]|rosato|rosado/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact/.test(low) ? 'Orange' : /\bblanc\b|bianco|\bwhite\b|blanco/.test(low) ? 'White' : /\brouge\b|rosso|\bred\b|tinto/.test(low) ? 'Red' : '';
     const fizz = p ? p.sparkling : /p[eé]t-?nat|frizzante|\bbrut\b|\bcava\b|champagne|cr[eé]mant|sparkling/.test(low);
     const w = { id: newId(), kind: 'wine', producer: p ? p.producer : '', title: p ? (p.title || 'Untitled') : t, vintages: p ? p.vintage : Array.from(new Set(years)).join(', '), color, style: fizz ? 'Sparkling' : 'Still',
       country: '', region: '', grapes: p ? p.grapes.join(', ') : '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString(), rated: '', updated: '', order: 0, flag: '' };
@@ -753,9 +753,13 @@
     const el = document.querySelector('[data-open="' + w.id + '"]');
     openWine(w.id, el);
     setTimeout(() => {
+      const extra = (more || []).map(l => l.trim()).filter(Boolean), has = re => extra.some(l => re.test(l));
+      const byLine = extra.find(l => BY.test(l)), rest = extra.filter(l => l !== byLine);
+      const pro = byLine || (w.producer ? 'by ' + w.producer : '');   // a "by" line in the paste beats the guess, and goes on line 2 where it counts
       ed.innerHTML = '<div>' + esc(w.title + (w.vintages ? ' ' + w.vintages : '')) + '</div>' +
-        (w.producer ? '<div>' + esc('by ' + w.producer) + '</div>' : '') +
-        (w.grapes ? '<div>' + esc('#' + grapesOf(w).join(' #')) + '</div>' : '') + '<div><br></div>';
+        (pro ? '<div>' + esc(pro) + '</div>' : '') +
+        (w.grapes && !has(/^#/) ? '<div>' + esc('#' + grapesOf(w).join(' #')) + '</div>' : '') +
+        rest.map(l => '<div>' + esc(l) + '</div>').join('') + '<div><br></div>';
       tagBlocks(); readEditor(w); markDirty(w);
       try { const r = document.createRange(); r.selectNodeContents(ed.lastElementChild); r.collapse(true); const s = window.getSelection(); s.removeAllRanges(); s.addRange(r); } catch (e) {} }, 80);
   }
@@ -783,8 +787,8 @@
       edited();
     }, 60);
   });
-  async function setPhoto(file) {
-    const w = S.byId[S.open] || S.byId[S.gap]; if (!w || !file || !/^image\//.test(file.type)) return;
+  async function setPhoto(file, target) {
+    const w = target || S.byId[S.open] || S.byId[S.gap]; if (!w || !file || !/^image\//.test(file.type)) return false;
     try {
       const bmp = await createImageBitmap(file);
       const enc = (max, q) => { const k = Math.min(1, max / Math.max(bmp.width, bmp.height)); const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', q); };
@@ -792,7 +796,8 @@
       let fr = { crop: '', band: '' };
       try { fr = window.frameLabel(bmp); } catch (e) {}
       w.image = await ST.saveImage(w.id, enc(1600, 0.86), enc(640, 0.82)); w.crop = fr.crop; w.band = fr.band; markDirty(w); S.changed = true; if (S.open === w.id) renderCardSide(w); render();
-    } catch (e) { setSave('error'); toast('That photo could not be saved.'); }
+      return true;
+    } catch (e) { setSave('error'); toast('That photo could not be saved.'); return false; }
   }
 
   // ---------- backups ----------
@@ -1001,7 +1006,7 @@
       '<label class="gp-field' + mk('grapes') + '"><span>Grapes</span><input id="gpGr" value="' + esc(grapesOf(w).join(', ')) + '" autocomplete="off" placeholder="Gamay, Pinot Noir"></label>' +
       (note ? '<p class="gp-note">' + esc(note) + (String(w.notes || '').length > 420 ? '…' : '') + '</p>' : '') +
       '<div class="gp-nav"><button class="secondary" id="gpPrev"' + (S.gi ? '' : ' disabled') + '>Previous</button><button class="primary" id="gpNext">' + (S.gi + 1 < S.gq.length ? 'Next' : 'Finish') + '</button><button class="link" id="gpOpen">Open the full card</button></div>' +
-      '<p class="gp-keys">1–4 style, S sparkling, P find photo, Enter or → next, ← previous, Esc done</p></div></div>';
+      '<p class="gp-keys">1–5 style, S sparkling, P find photo, Enter or → next, ← previous, Esc done</p></div></div>';
     box.innerHTML = h; hydrate(box);
     const file = $('#gpFile'); if (file) file.addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) setPhoto(f); e.target.value = ''; });
   }
@@ -1031,7 +1036,7 @@
     if (e.key === 'Enter' && !e.target.closest('button')) { e.preventDefault(); gapMove(1); return; }
     if (inField || e.metaKey || e.ctrlKey || e.altKey) return;
     const w = S.byId[S.gap]; if (!w) return;
-    if (/^[1-4]$/.test(e.key)) { e.preventDefault(); const c = HUES[+e.key - 1]; w.color = w.color === c ? '' : c; markDirty(w); render(); }
+    if (/^[1-5]$/.test(e.key)) { e.preventDefault(); const c = HUES[+e.key - 1]; w.color = w.color === c ? '' : c; markDirty(w); render(); }
     else if (e.key.toLowerCase() === 's') { e.preventDefault(); w.style = sparkling(w) ? 'Still' : 'Sparkling'; markDirty(w); render(); }
     else if (e.key.toLowerCase() === 'p') { e.preventDefault(); findPhoto(w); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); gapMove(1); }
@@ -1111,6 +1116,16 @@
 
   // ---------- events ----------
   $('#q').addEventListener('input', e => { S.q = e.target.value; clearTimeout(qT); if (touch && S.wines.length > 300) qT = setTimeout(() => { render(); showParse(); }, 140); else { render(); showParse(); } });
+  // A whole block pasted here (name on the first line, then by/@/#/~ lines, notes and links) becomes a new wine in one go.
+  $('#q').addEventListener('paste', e => {
+    const t = String((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').trim();
+    if (t.indexOf('\n') < 0) return;   // one line: normal search-or-add
+    e.preventDefault();
+    const lines = t.split('\n'), first = lines.shift().trim();
+    if (!first) return;
+    addWine(first, false, lines);
+    toast('Added ' + first + '.');
+  });
   $('#q').addEventListener('blur', () => { setTimeout(() => { if (document.activeElement !== $('#q')) $('#parse').hidden = true; }, 150); });
   $('#q').addEventListener('focus', showParse);
   $('#q').addEventListener('keydown', e => {
@@ -1451,6 +1466,7 @@
   function openMenu() {
     const m = $('#menu'), b = $('#menuBtn'), r = b.getBoundingClientRect();
     $('#mTidyN').textContent = S.tidyN ? S.tidyN : '';
+    $('#mPhN').textContent = phFound() ? phFound() : '';
     m.querySelector('[data-m="pdf"]').hidden = !ST.exportPDF;   // the phone can't make PDFs
     m.querySelector('[data-m="gaps"]').firstChild.textContent = S.gaps ? 'Done filling gaps ' : 'Fill gaps ';
     m.hidden = false; b.setAttribute('aria-expanded', 'true');
@@ -1464,6 +1480,7 @@
     const m = b.dataset.m;
     if (m === 'gaps') window.__vxGaps();
     else if (m === 'tidy') openTidy();
+    else if (m === 'photos') openPhotos();
     else if (m === 'batch') openBatch();
     else if (m === 'pdf') window.__vxExport();
     else if (m === 'backups') openBackups();
@@ -1735,6 +1752,117 @@
     e.preventDefault(); e.stopPropagation();
     photoFromURL(src);
   }, true);
+  // ---------- Find missing photos (Mac): bottle photos from your source links and shops' own product search ----------
+  // Nothing is set without you: each wine shows its best matches and you click the one to use.
+  const PH = { res: {}, busy: false, done: {} };
+  const PH_SHOPS = ['leonandsonwine.com', 'nyc.flatiron-wines.com', 'morenaturalwine.com', 'primalwine.com', 'vinvino-wineshop.com', 'xtrawine.com'];
+  const lsGet = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const phShops = () => { const s = lsGet('vx-photo-shops', null); return Array.isArray(s) && s.length ? s : PH_SHOPS; };
+  const phSkip = () => lsGet('vx-photo-skip', []);
+  const phNeeds = () => { const skip = phSkip(); return S.wines.filter(w => w.kind !== 'reference' && (!w.image || PH.done[w.id]) && skip.indexOf(w.id) < 0); };
+  const phBest = r => r && r.candidates && r.candidates[0] ? r.candidates[0].score : 0;
+  function phFound() { return S.wines.filter(w => w.kind !== 'reference' && !w.image && phBest(PH.res[w.id]) >= 0.7 && phSkip().indexOf(w.id) < 0).length; }
+  async function phSearch(w) {
+    const r = await ST.photoSearch({ producer: w.producer, title: w.title, vintages: w.vintages, sources: w.sources }, phShops());
+    PH.res[w.id] = r; const seen = lsGet('vx-photo-seen', {}); seen[w.id] = Date.now(); lsSet('vx-photo-seen', seen);
+    return r;
+  }
+  function phRowHTML(w) {
+    const r = PH.res[w.id], name = '<div class="ph-name">' + (w.producer ? '<small>' + esc(w.producer) + '</small>' : '') + esc(w.title || 'Untitled') + (w.vintages ? ' <span>' + esc(w.vintages) + '</span>' : '') + '</div>';
+    let body;
+    if (PH.done[w.id]) body = '<div class="ph-cands"><span class="ph-msg ph-ok">Photo set.</span></div>';
+    else if (!r) body = '<div class="ph-cands"><span class="ph-msg">' + (PH.busy ? 'Looking…' : 'Waiting') + '</span></div>';
+    else if (r.error) body = '<div class="ph-cands"><span class="ph-msg">Couldn’t search just now.</span></div>';
+    else if (!r.candidates.length) body = '<div class="ph-cands"><span class="ph-msg">None of the shops have it.</span><button class="link ph-find" type="button">Find photo</button></div>';
+    else body = '<div class="ph-cands">' + r.candidates.map((c, i) => '<button class="ph-c' + (c.score >= 0.85 ? ' sure' : '') + '" type="button" data-i="' + i + '" title="' + esc((c.title || '') + ' — ' + c.site) + '"><img src="' + esc(c.img) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span>' + esc(c.from === 'source' ? 'your link' : c.site) + '</span></button>').join('') + '</div>';
+    return '<div class="ph-row" data-id="' + esc(w.id) + '">' + name + body + (PH.done[w.id] ? '' : '<button class="link ph-skip" type="button">Skip</button>') + '</div>';
+  }
+  function phRender() {
+    const rank = w => PH.done[w.id] ? 0 : phBest(PH.res[w.id]) > 0 ? 1 : !PH.res[w.id] ? 2 : 3;   // matches first, then still to search, then none found
+    const list = phNeeds().map((w, i) => [w, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
+    $('#phList').innerHTML = list.length ? list.map(phRowHTML).join('') : '<p class="ph-empty">Every wine has a photo.</p>';
+    phStatus();
+  }
+  function phRow(w) { const el = document.querySelector('#phList .ph-row[data-id="' + w.id + '"]'); if (el) el.outerHTML = phRowHTML(w); phStatus(); }
+  function phStatus() {
+    const list = phNeeds().filter(w => !PH.done[w.id]), searched = list.filter(w => PH.res[w.id]).length, found = list.filter(w => phBest(PH.res[w.id]) > 0).length;
+    const sure = list.filter(w => phBest(PH.res[w.id]) >= 0.85).length, none = list.filter(w => PH.res[w.id] && !phBest(PH.res[w.id])).length;
+    $('#phCount').textContent = list.length ? (searched < list.length ? 'Searching ' + (searched + 1) + ' of ' + list.length + ' · ' : '') + found + ' with photos found' : '';
+    $('#phAll').hidden = !sure; $('#phAll').textContent = 'Use the top pick for ' + sure + (sure === 1 ? ' sure match' : ' sure matches');
+    $('#phAgain').hidden = PH.busy || !none;
+    const sk = phSkip().length; $('#phUnskip').hidden = !sk; $('#phUnskip').textContent = 'Bring back ' + sk + ' skipped';
+    const blocked = Array.from(new Set(Object.values(PH.res).flatMap(r => (r && r.blocked) || [])));
+    $('#phShops').title = 'Shop websites to search, separated by commas' + (blocked.length ? '. Not answering right now: ' + blocked.join(', ') : '');
+  }
+  async function phRun() {
+    if (PH.busy) return; PH.busy = true;
+    for (const w of phNeeds()) {
+      if ($('#photos').hidden) break;
+      if (PH.res[w.id] || PH.done[w.id]) continue;
+      phRow(w);
+      try { await phSearch(w); } catch (e) { PH.res[w.id] = { candidates: [], error: true }; }
+      phRow(w);
+    }
+    PH.busy = false; if (!$('#photos').hidden) phRender();
+  }
+  function openPhotos() {
+    if (!ST.photoSearch) return;
+    closeMenu && closeMenu();
+    PH.done = {};
+    $('#phShops').value = phShops().join(', ');
+    $('#photos').hidden = false; phRender(); $('#phClose').focus();
+    phRun();
+  }
+  window.__vxPhotos = openPhotos;
+  function closePhotos() { $('#photos').hidden = true; }
+  async function phUse(w, c, quiet) {
+    try {
+      const blob = await ST.fetchImage(c.img);
+      if (!blob || !/^image\//.test(blob.type)) throw new Error('not an image');
+      if (await setPhoto(blob, w)) { PH.done[w.id] = true; phRow(w); return true; }
+    } catch (e) { if (!quiet) toast('Couldn’t get that photo. Try another.'); }
+    return false;
+  }
+  $('#phList').addEventListener('click', async e => {
+    const row = e.target.closest('.ph-row'); if (!row) return;
+    const w = S.byId[row.dataset.id]; if (!w) return;
+    const c = e.target.closest('.ph-c');
+    if (c) { c.classList.add('busy'); await phUse(w, PH.res[w.id].candidates[+c.dataset.i]); c.classList.remove('busy'); return; }
+    if (e.target.closest('.ph-skip')) { const sk = phSkip(); if (sk.indexOf(w.id) < 0) sk.push(w.id); lsSet('vx-photo-skip', sk); row.remove(); phStatus(); return; }
+    if (e.target.closest('.ph-find')) findPhoto(w);
+  });
+  $('#phAll').addEventListener('click', async () => {
+    const b = $('#phAll'); b.disabled = true; let n = 0;
+    for (const w of phNeeds()) { const r = PH.res[w.id]; if (!PH.done[w.id] && phBest(r) >= 0.85 && await phUse(w, r.candidates[0], true)) n++; }
+    b.disabled = false; phStatus(); toast(n === 1 ? '1 photo set.' : n + ' photos set.');
+  });
+  $('#phAgain').addEventListener('click', () => { phNeeds().forEach(w => { const r = PH.res[w.id]; if (r && !phBest(r)) delete PH.res[w.id]; }); phRender(); phRun(); });
+  $('#phUnskip').addEventListener('click', () => { lsSet('vx-photo-skip', []); phRender(); phRun(); });
+  $('#phShops').addEventListener('change', e => {
+    const list = e.target.value.split(/[\s,]+/).map(s => s.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')).filter(s => /^[a-z0-9.-]+\.[a-z]{2,}$/.test(s));
+    lsSet('vx-photo-shops', list.length ? list : null); e.target.value = phShops().join(', ');
+    phNeeds().forEach(w => { const r = PH.res[w.id]; if (r && !phBest(r)) delete PH.res[w.id]; });   // try the new list on the ones still empty
+    phRender(); phRun();
+  });
+  $('#phClose').addEventListener('click', closePhotos);
+  $('#photos').addEventListener('mousedown', e => { if (e.target.id === 'photos') closePhotos(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#photos').hidden) { e.preventDefault(); e.stopImmediatePropagation(); closePhotos(); } }, true);
+  // Quietly, now and then: look for photos for new wines without one (a few at a time), and say so if any turn up.
+  async function phBackground() {
+    if (!ST.photoSearch || PH.busy || document.hidden || !$('#photos').hidden) return;
+    const seen = lsGet('vx-photo-seen', {}), week = 7 * 864e5, skip = phSkip();
+    const todo = S.wines.filter(w => w.kind !== 'reference' && !w.image && skip.indexOf(w.id) < 0 && !PH.res[w.id] && !(seen[w.id] > Date.now() - week)).slice(0, 8);
+    if (!todo.length) return;
+    PH.busy = true;
+    for (const w of todo) { try { await phSearch(w); } catch (e) { break; } if (!$('#photos').hidden) break; }
+    PH.busy = false;
+    if (!$('#photos').hidden) { phRender(); phRun(); return; }   // you opened the screen meanwhile: carry on there
+    const n = phFound();
+    if (n && $('#photos').hidden) toast(n === 1 ? 'A photo turned up for 1 wine.' : 'Photos turned up for ' + n + ' wines.', 'Review', openPhotos, 10000);
+  }
+  if (ST.photoSearch) { setTimeout(phBackground, 12000); setInterval(phBackground, 30 * 60 * 1000); }
+
   async function photoFromURL(src) {
     toast('Getting the photo…');
     try {

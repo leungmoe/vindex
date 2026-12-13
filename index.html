@@ -204,6 +204,18 @@
       </div>
     </div>
   </div>
+  <div class="photos dlg" id="photos" role="dialog" aria-label="Find missing photos" hidden>
+    <div class="ph-box dlg-box">
+      <div class="dlg-head"><b>Find missing photos</b><span class="dlg-sub" id="phCount"></span><button class="link" id="phClose">Close</button></div>
+      <div class="ph-list" id="phList"></div>
+      <div class="dlg-foot">
+        <button class="primary" id="phAll" hidden></button>
+        <button class="secondary" id="phAgain" hidden>Search again</button>
+        <label class="ph-shops">Shops <input id="phShops" spellcheck="false" autocomplete="off" title="Shop websites to search, separated by commas"></label>
+        <button class="link" id="phUnskip" hidden></button>
+      </div>
+    </div>
+  </div>
   <div class="clip dlg" id="clip" role="dialog" aria-label="Clip from a page" hidden>
     <div class="cl-box dlg-box">
       <div class="dlg-head"><b id="clSite"></b><span class="dlg-sub" id="clTitle"></span><button class="link" id="clCancel">Close</button></div>
@@ -244,6 +256,7 @@
   <div class="menu" id="menu" role="menu" hidden>
     <button role="menuitem" data-m="gaps">Fill gaps <kbd>⌘G</kbd></button>
     <button role="menuitem" data-m="tidy">Tidy imported notes<span id="mTidyN"></span></button>
+    <button role="menuitem" data-m="photos" class="mac-only">Find missing photos<span id="mPhN"></span></button>
     <button role="menuitem" data-m="batch">Tasting sheet…</button>
     <span class="menu-rule"></span>
     <button role="menuitem" data-m="pdf">Export PDF…</button>

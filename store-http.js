@@ -43,6 +43,7 @@
       return j;
     },
     // Where the text on the clipboard was copied from (the Mac app reads it; elsewhere '').
+    async photoSearch(wine, shops) { const r = await fetch('/api/photo-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wine, shops }) }); if (!r.ok) throw new Error('search failed'); return r.json(); },
     async clipSource() { try { const r = await fetch('/api/clipboard-source'); if (!r.ok) return ''; return (await r.json()).url || ''; } catch (e) { return ''; } },
     async inbox() { const r = await fetch('/api/inbox'); if (!r.ok) return []; return (await r.json()).clips || []; },
     async inboxDone(id) { await fetch('/api/inbox/done', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) }); },

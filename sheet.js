@@ -131,7 +131,14 @@
         const by = HH - M - 4;
         const style = [o.fizz ? 'Sparkling' : '', o.hue || ''].filter(Boolean).join(' ');
         let sx = TX;
-        if (STYLE[o.hue]) { ctx.beginPath(); ctx.arc(sx + 15, by - 12, 14, 0, 7); ctx.fillStyle = STYLE[o.hue]; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = ink; ctx.stroke(); sx += 44; }
+        if (STYLE[o.hue]) {
+          const cx = sx + 15, cy = by - 12, sp = (window.VX_SPLIT || {})[o.hue];
+          if (sp) {   // split dot: two halves on the diagonal
+            ctx.beginPath(); ctx.arc(cx, cy, 14, Math.PI * 0.75, Math.PI * 1.75); ctx.closePath(); ctx.fillStyle = sp[0]; ctx.fill();
+            ctx.beginPath(); ctx.arc(cx, cy, 14, Math.PI * 1.75, Math.PI * 2.75); ctx.closePath(); ctx.fillStyle = sp[1]; ctx.fill();
+          } else { ctx.beginPath(); ctx.arc(cx, cy, 14, 0, 7); ctx.fillStyle = STYLE[o.hue]; ctx.fill(); }
+          ctx.beginPath(); ctx.arc(cx, cy, 14, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = ink; ctx.stroke(); sx += 44;
+        }
         if (style) { ctx.fillStyle = ink; setFont(ctx, 500, 34, UI); ctx.fillText(style, sx, by); }
         if (o.vintage) { setFont(ctx, 800, 60, UI, true); ctx.fillStyle = ink; const vw = ctx.measureText(o.vintage).width; ctx.fillText(o.vintage, W - M - vw, by + 4); }
       }

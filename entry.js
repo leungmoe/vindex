@@ -102,7 +102,7 @@
 
     // colour and sparkling from the words, else from the grapes when they agree
     const low = fold(raw);
-    out.color = /ros[eé]|rosato|rosado|\bclairet\b/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact|ramato/.test(low) ? 'Orange'
+    out.color = /field[- ]blend|gemischter satz|co-?planted/.test(low) ? 'Field blend' : /ros[eé]|rosato|rosado|\bclairet\b/.test(low) ? 'Rosé' : /\borange\b|amber|skin contact|ramato/.test(low) ? 'Orange'
       : /\bblanc\b|bianco|\bwhite\b|blanco|\bweiss/.test(low) && !/sauvignon blanc|chenin blanc|pinot blanc|grenache blanc|cabernet blanc|blanc de noirs/.test(low) ? 'White'
       : /\brouge\b|rosso|\bred\b|tinto/.test(low) ? 'Red' : '';
     if (!out.color) { const cols = Array.from(new Set(found.map(f => f.g.color).filter(Boolean))); if (cols.length === 1) out.color = cols[0]; }
