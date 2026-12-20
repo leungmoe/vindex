@@ -1291,13 +1291,14 @@
     if (pic) { photoFromURL(pic); return; }   // a photo's address (or Google Images' link to one) becomes the cover
     if (ST.clip && /^https?:\/\/\S+$/.test(pasted) && !/\.(jpe?g|png|webp|gif|avif)(\?|#|$)/i.test(pasted)) { clipURL(pasted); return; }
     const lines = String(cd.getData('text/plain') || '').replace(/\r\n?/g, '\n').replace(/ /g, ' ').split('\n');
+    const at = blockOf((window.getSelection() || {}).anchorNode), heading = !at || at === ed.firstElementChild || (at === ed.children[1] && BY.test((at.textContent || '').trim()));
     cmd('defaultParagraphSeparator', 'div');
     lines.forEach((l, i) => { if (i) cmd('insertParagraph'); if (l) cmd('insertText', l); });
     convertDashes();
     edited();
     // Text copied from a web page: add a short link to where it came from (⌘⇧V pastes without it).
     const plain = plainPaste; plainPaste = false;
-    if (!plain && ST.clipSource && pasted.length >= 20) addSource();
+    if (!plain && !heading && ST.clipSource && pasted.length >= 20) addSource();   // not for a name pasted into the title or producer line
   });
   let plainPaste = false;
   ed.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key || '').toLowerCase() === 'v') plainPaste = true; }, true);
@@ -1306,6 +1307,7 @@
     if (!b || b.parentNode !== ed) return;
     e.preventDefault();
     if (e.target.closest('.src-x')) { b.remove(); if (!ed.children.length) ed.innerHTML = '<div><br></div>'; edited(); return; }
+    if (!e.target.closest('a')) return;   // only the "↗ site" words open the page, not the space around them
     const u = b.dataset.url || ''; if (/^https?:\/\//.test(u)) openWeb(u);
   });
   async function addSource() {
@@ -1481,6 +1483,7 @@
     if (m === 'gaps') window.__vxGaps();
     else if (m === 'tidy') openTidy();
     else if (m === 'photos') openPhotos();
+    else if (m === 'bridge') openBridge();
     else if (m === 'batch') openBatch();
     else if (m === 'pdf') window.__vxExport();
     else if (m === 'backups') openBackups();
@@ -1862,6 +1865,229 @@
     if (n && $('#photos').hidden) toast(n === 1 ? 'A photo turned up for 1 wine.' : 'Photos turned up for ' + n + ' wines.', 'Review', openPhotos, 10000);
   }
   if (ST.photoSearch) { setTimeout(phBackground, 12000); setInterval(phBackground, 30 * 60 * 1000); }
+
+  // ---------- Claude bridge (Mac): catalog copy + Claude's change files in a private GitHub repo ----------
+  const BR = { last: 0, status: null };
+  const ago = iso => { if (!iso) return ''; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); };
+  function brShow(st, msg) {
+    BR.status = st || BR.status || {};
+    const s = BR.status, on = s.repo && s.hasKey;
+    $('#brRepo').value = $('#brRepo').value || s.repo || '';
+    $('#brKey').placeholder = s.hasKey ? 'Key saved. Paste a new one to replace it' : 'Paste the fine-grained token';
+    $('#brSync').hidden = !on; $('#brOff').hidden = !on;
+    $('#brSave').textContent = on ? 'Save' : 'Save and connect';
+    const bits = [];
+    if (msg) bits.push(msg);
+    else if (s.error) bits.push(s.error);
+    else if (on) bits.push('Connected to ' + s.repo + '.' + (s.pushedAt ? ' Catalog copy updated ' + ago(s.pushedAt) + '.' : '') + (s.checkedAt ? ' Checked for changes ' + ago(s.checkedAt) + '.' : ''));
+    else bits.push('Not connected yet.');
+    $('#brStatus').textContent = bits.join(' ');
+    $('#brStatus').classList.toggle('err', !!(s.error && !msg));
+    $('#mBrN').textContent = s.error && on ? '!' : '';
+  }
+  function brResults(sync) {
+    if (!sync || !sync.results) return;
+    sync.results.forEach(r => {
+      if (r.error) { toast('A Claude change file couldn’t be used: ' + r.error, null, null, 7000); return; }
+      const n = r.applied + r.added;
+      if (!n) { if (r.skipped) toast('Claude’s update changed nothing here: ' + r.skipped + (r.skipped === 1 ? ' wine was' : ' wines were') + ' edited since, or already match.', null, null, 7000); return; }
+      const parts = [];
+      if (r.applied) parts.push('updated ' + r.applied + (r.applied === 1 ? ' wine' : ' wines'));
+      if (r.added) parts.push('added ' + r.added + (r.added === 1 ? ' wine' : ' wines'));
+      toast('Claude ' + parts.join(' and ') + (r.skipped ? ' (' + r.skipped + ' skipped)' : '') + '.', 'Undo', async () => {
+        try { const u = await ST.bridgeCall('undo', { name: r.name }); toast(u.kept ? 'Undone, except ' + u.kept + ' you’ve edited since.' : 'Undone.'); }
+        catch (e) { toast('Couldn’t undo that one.'); }
+        checkRemote();
+      }, 12000);
+    });
+    if (sync.results.some(r => r.applied || r.added)) checkRemote().then(() => brPhotos(sync.results));
+  }
+  async function brPhotos(results) {   // label photos Claude put in the repo for new wines
+    for (const r of results) for (const ph of (r.photos || [])) {
+      const w = S.byId[ph.id]; if (!w) continue;
+      try {
+        const res = await fetch('/api/bridge/photo?path=' + encodeURIComponent(ph.photo)); if (!res.ok) continue;
+        if (await setPhoto(await res.blob(), w)) ST.bridgeCall('photo-used', { path: ph.photo }).catch(() => {});
+      } catch (e) {}
+    }
+  }
+  async function brSync(force) {
+    if (!ST.bridge || dirty.size || S.save === 'saving') return;
+    BR.last = Date.now();
+    try {
+      const st = await ST.bridgeCall('sync', { force: !!force });
+      brShow(st); brResults(st.sync);
+    } catch (e) {}
+  }
+  async function openBridge() {
+    if (!ST.bridge) return pbOpen();
+    closeMenu && closeMenu();
+    $('#brKey').value = ''; $('#brRepo').value = '';
+    $('#bridge').hidden = false;
+    try { brShow(await ST.bridge()); } catch (e) { brShow({}, 'Couldn’t read the bridge settings.'); }
+    ($('#brRepo').value ? $('#brKey') : $('#brRepo')).focus();
+  }
+  window.__vxBridge = openBridge;
+  $('#brClose').addEventListener('click', () => { $('#bridge').hidden = true; });
+  $('#bridge').addEventListener('mousedown', e => { if (e.target.id === 'bridge') $('#bridge').hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#bridge').hidden) { e.preventDefault(); e.stopImmediatePropagation(); $('#bridge').hidden = true; } }, true);
+  $('#brSave').addEventListener('click', async () => {
+    if (!ST.bridge) return pbSave();
+    const repo = $('#brRepo').value.trim(), token = $('#brKey').value.trim();
+    if (!/^[\w-]+\/[\w.-]+$/.test(repo.replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''))) { brShow(null, 'Enter the repo as owner/name, like leungmoe/vindex-data.'); return; }
+    if (!token && !(BR.status && BR.status.hasKey)) { brShow(null, 'Paste the key from GitHub first.'); return; }
+    $('#brSave').disabled = true; brShow(null, 'Connecting…');
+    try {
+      const st = await ST.bridgeCall('config', { repo, token });
+      $('#brKey').value = '';
+      if (st.error) brShow(st, st.error);
+      else { brShow(st); brResults(st.sync); }
+    } catch (e) { brShow(null, 'Couldn’t save that.'); }
+    $('#brSave').disabled = false;
+  });
+  $('#brSync').addEventListener('click', async () => { if (!ST.bridge) { pbShow('Checking…'); await pbSync(true); pbShow(); return; } brShow(null, 'Checking…'); await brSync(true); if (!BR.status.error) brShow(); });
+  $('#brOff').addEventListener('click', async () => { if (!ST.bridge) { lsSet('vx-bridge', null); PB.cfg = null; $('#brRepo').value = ''; pbShow('Disconnected. The key is deleted from this phone.'); return; } try { brShow(await ST.bridgeCall('config', { disconnect: true }), 'Disconnected. The key is deleted from this Mac.'); $('#brRepo').value = ''; } catch (e) {} });
+  if (ST.bridge) {
+    ST.bridge().then(st => { BR.status = st; if (st && st.repo && st.hasKey) { $('#mBrN').textContent = st.error ? '!' : ''; setTimeout(() => brSync(false), 6000); } }).catch(() => {});
+    setInterval(() => { if (BR.status && BR.status.hasKey && !document.hidden) brSync(false); }, 3 * 60 * 1000);
+    window.addEventListener('focus', () => { if (BR.status && BR.status.hasKey && Date.now() - BR.last > 30000) brSync(false); });
+  }
+
+  // ---------- Claude bridge on the iPhone: take Claude's change files (and label photos) straight from the private repo ----------
+  // The key lives only in this phone's storage, like the Dropbox sign-in. It only opens that one repo.
+  const PB = { cfg: lsGet('vx-bridge', null), busy: false, last: 0, st: lsGet('vx-bridge-st', {}) };
+  const PB_SET = ['producer', 'title', 'vintages', 'color', 'style', 'country', 'region', 'grapes', 'rating', 'tasting', 'notes', 'notes_html', 'sources', 'flag'];
+  const PB_HEAD = ['producer', 'title', 'vintages', 'country', 'region', 'grapes'];
+  const u8b64 = s => btoa(unescape(encodeURIComponent(s)));
+  const b64u8 = s => decodeURIComponent(escape(atob(String(s || '').replace(/\s/g, ''))));
+  async function pgh(method, p, body) {
+    const c = PB.cfg || {};
+    const base = lsGet('vx-gh-base', null) || 'https://api.github.com';   // vx-gh-base: tests only
+    const r = await fetch(base + '/repos/' + c.repo + p, { method, body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' } });
+    if (r.status === 404 && method === 'GET') return null;
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const e = new Error(r.status === 401 ? 'GitHub didn’t accept the key. Paste a new one.' : r.status === 403 ? 'The key can’t write to that repo. Give it Contents: Read and write.' : r.status === 404 ? 'Can’t find that repo with this key.' : 'GitHub answered ' + r.status + '.');
+      e.status = r.status; throw e;
+    }
+    return j;
+  }
+  function pbShow(msg) {
+    const c = PB.cfg, st = PB.st || {};
+    $('#brSync').hidden = !c; $('#brOff').hidden = !c;
+    $('#brSave').textContent = c ? 'Save' : 'Save and connect';
+    $('#brKey').placeholder = c ? 'Key saved. Paste a new one to replace it' : 'Paste the fine-grained token';
+    $('#brStatus').textContent = msg || (st.error && c ? st.error : c ? 'Connected to ' + c.repo + '.' + (st.checkedAt ? ' Checked for Claude’s changes ' + ago(st.checkedAt) + '.' : '') : 'Not connected yet.');
+    $('#brStatus').classList.toggle('err', !msg && !!(st.error && c));
+    $('#mBrN').textContent = c && st.error ? '!' : '';
+  }
+  function pbOpen() {
+    closeMenu && closeMenu();
+    $('#brKey').value = ''; $('#brRepo').value = (PB.cfg && PB.cfg.repo) || '';
+    $('#bridge').hidden = false; pbShow();
+  }
+  async function pbSave() {
+    const repo = $('#brRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), token = $('#brKey').value.trim() || (PB.cfg && PB.cfg.token) || '';
+    if (!/^[\w-]+\/[\w.-]+$/.test(repo)) return pbShow('Enter the repo as owner/name, like leungmoe/vindex_data.');
+    if (!token) return pbShow('Paste the key from GitHub first.');
+    const old = PB.cfg; PB.cfg = { repo, token }; pbShow('Connecting…');
+    try {
+      const r = await pgh('GET', '');
+      if (!r) throw new Error('Can’t find that repo with this key.');
+      if (!r.private) throw new Error('That repo is public. Use a private repo: it holds your notes.');
+      if (r.permissions && r.permissions.push === false) throw new Error('The key can read that repo but not write to it. Give it Contents: Read and write.');
+      lsSet('vx-bridge', PB.cfg); $('#brKey').value = '';
+      await pbSync(true); pbShow();
+    } catch (e) { PB.cfg = old; pbShow(String(e.message || e)); }
+  }
+  function pbApply(name, ch) {
+    const res = { file: name, by: 'iPhone', note: String(ch.note || '').slice(0, 300), at: new Date().toISOString(), applied: [], added: [], skipped: [] };
+    const undo = { prev: {}, set: {}, added: [] };
+    if (!ch || ch.vindex !== 1) { res.error = 'Not a VINDEX change file (needs "vindex": 1).'; return { res, undo, adds: [] }; }
+    (Array.isArray(ch.changes) ? ch.changes.slice(0, 500) : []).forEach(c => {
+      const id = String(c && c.id || ''), w = S.byId[id];
+      if (!w) return res.skipped.push({ id, reason: 'no wine with this id' });
+      if (typeof c.expect !== 'string' || c.expect !== String(w.updated || '')) return res.skipped.push({ id, title: w.title, reason: 'edited in VINDEX since the copy you read' });
+      const set = {}; let bad = '';
+      Object.keys(c.set || {}).forEach(k => { if (PB_SET.indexOf(k) < 0) bad = bad || k; else set[k] = c.set[k] == null ? '' : String(c.set[k]).slice(0, 60000); });
+      if (bad) return res.skipped.push({ id, title: w.title, reason: 'field "' + bad + '" can’t be changed this way' });
+      const changed = Object.keys(set).filter(k => String(w[k] == null ? '' : w[k]) !== set[k]);
+      if (!changed.length) return res.skipped.push({ id, title: w.title, reason: 'nothing different' });
+      if (w.notes_html && !('notes_html' in set) && changed.some(k => PB_HEAD.indexOf(k) >= 0)) return res.skipped.push({ id, title: w.title, reason: 'this wine has saved editor text: send notes_html too, with matching title/by/@/# lines' });
+      undo.prev[id] = {}; undo.set[id] = {};
+      changed.forEach(k => { undo.prev[id][k] = w[k]; w[k] = k === 'rating' ? (parseFloat(set[k]) || 0) : set[k]; undo.set[id][k] = w[k]; });
+      markDirty(w); res.applied.push({ id, title: w.title, fields: changed });
+    });
+    const adds = [];
+    (Array.isArray(ch.add) ? ch.add.slice(0, 100) : []).forEach(a => {
+      if (!a || !a.title) return res.skipped.push({ reason: 'new wine without a title' });
+      const w = { id: newId(), kind: 'wine', producer: '', title: '', vintages: '', color: '', style: '', country: '', region: '', grapes: '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString().slice(0, 19), updated: '' };
+      PB_SET.forEach(k => { if (a[k] != null) w[k] = k === 'rating' ? (parseFloat(a[k]) || 0) : String(a[k]).slice(0, 60000); });
+      S.wines.unshift(w); S.byId[w.id] = w; markDirty(w);
+      undo.added.push(w.id); res.added.push({ id: w.id, title: w.title });
+      if (a.photo && /^[\w./-]+\.(jpe?g|png|webp)$/i.test(a.photo)) adds.push({ w, photo: a.photo });
+    });
+    return { res, undo, adds };
+  }
+  async function pbSync(force) {
+    if (!PB.cfg || PB.busy || dirty.size || !navigator.onLine) return;
+    if (!force && Date.now() - PB.last < 20000) return;
+    PB.busy = true; PB.last = Date.now();
+    const done = [];
+    try {
+      const list = await pgh('GET', '/contents/changes');
+      const files = (Array.isArray(list) ? list : []).filter(f => f.type === 'file' && /^[\w.-]{1,120}\.json$/.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 5);
+      for (const f of files) {
+        const raw = await pgh('GET', '/contents/changes/' + encodeURIComponent(f.name)); if (!raw) continue;
+        try { await pgh('DELETE', '/contents/changes/' + encodeURIComponent(f.name), { message: 'VINDEX (iPhone) took ' + f.name, sha: raw.sha }); }
+        catch (e) { if (e.status === 409 || e.status === 404 || e.status === 422) continue; throw e; }   // the Mac took it first
+        let ch = null; try { ch = JSON.parse(b64u8(raw.content)); } catch (e) {}
+        const r = ch ? pbApply(f.name, ch) : { res: { file: f.name, by: 'iPhone', at: new Date().toISOString(), error: 'Not valid JSON.', applied: [], added: [], skipped: [] }, undo: null, adds: [] };
+        render();
+        for (const a of r.adds) {   // label photos Claude put in the repo
+          try {
+            const pf = await pgh('GET', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'));
+            if (!pf || !pf.content) throw new Error('photo missing');
+            const bin = atob(pf.content.replace(/\s/g, '')), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            const type = /\.png$/i.test(a.photo) ? 'image/png' : /\.webp$/i.test(a.photo) ? 'image/webp' : 'image/jpeg';
+            if (await setPhoto(new Blob([u8], { type }), a.w)) pgh('DELETE', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'), { message: 'VINDEX (iPhone) used ' + a.photo, sha: pf.sha }).catch(() => {});
+          } catch (e) { r.res.skipped.push({ id: a.w.id, title: a.w.title, reason: 'photo ' + a.photo + ' could not be used' }); }
+        }
+        const body = { message: 'VINDEX (iPhone) applied ' + f.name, content: u8b64(JSON.stringify(r.res, null, 2) + '\n') };
+        await pgh('PUT', '/contents/applied/' + encodeURIComponent(f.name), body).catch(async e => { if (e.status !== 422) throw e; const cur = await pgh('GET', '/contents/applied/' + encodeURIComponent(f.name)); await pgh('PUT', '/contents/applied/' + encodeURIComponent(f.name), Object.assign(body, { sha: cur && cur.sha })); });
+        if (r.undo) lsSet('vx-bridge-undo-' + f.name, r.undo);
+        done.push({ name: f.name, applied: r.res.applied.length, added: r.res.added.length, skipped: r.res.skipped.length, error: r.res.error || '' });
+      }
+      PB.st = { checkedAt: new Date().toISOString(), error: '' };
+    } catch (e) { PB.st = { checkedAt: PB.st.checkedAt, error: String(e.message || e) }; }
+    lsSet('vx-bridge-st', PB.st); PB.busy = false;
+    if (!$('#bridge').hidden) pbShow(); else $('#mBrN').textContent = PB.st.error ? '!' : '';
+    done.forEach(r => {
+      if (r.error) return toast('A Claude change file couldn’t be used: ' + r.error, null, null, 7000);
+      const n = r.applied + r.added; if (!n) return r.skipped && toast('Claude’s update changed nothing here: ' + r.skipped + ' skipped.', null, null, 6000);
+      const parts = []; if (r.added) parts.push('added ' + r.added + (r.added === 1 ? ' wine' : ' wines')); if (r.applied) parts.push('updated ' + r.applied + (r.applied === 1 ? ' wine' : ' wines'));
+      toast('Claude ' + parts.join(' and ') + (r.skipped ? ' (' + r.skipped + ' skipped)' : '') + '.', 'Undo', () => pbUndo(r.name), 12000);
+    });
+  }
+  function pbUndo(name) {
+    const u = lsGet('vx-bridge-undo-' + name, null); if (!u) return;
+    let n = 0, kept = 0;
+    Object.keys(u.prev).forEach(id => {
+      const w = S.byId[id]; if (!w) return;
+      if (Object.keys(u.set[id]).some(k => String(w[k]) !== String(u.set[id][k]))) { kept++; return; }   // edited again since
+      Object.keys(u.prev[id]).forEach(k => { w[k] = u.prev[id][k]; }); markDirty(w); n++;
+    });
+    u.added.forEach(id => { if (!S.byId[id]) return; ST.deleteWine(id).catch(() => {}); S.wines = S.wines.filter(x => x.id !== id); delete S.byId[id]; n++; });
+    lsSet('vx-bridge-undo-' + name, null); render();
+    toast(kept ? 'Undone, except ' + kept + ' you’ve edited since.' : 'Undone.');
+  }
+  if (!ST.bridge && ST.kind === 'dropbox') {
+    setTimeout(() => pbSync(true), 4000);
+    setInterval(() => { if (!document.hidden) pbSync(false); }, 2 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => pbSync(false), 1500); });
+  }
+  if (!ST.bridge && ST.kind !== 'dropbox') { const mi = document.querySelector('#menu [data-m="bridge"]'); if (mi) mi.remove(); }
 
   async function photoFromURL(src) {
     toast('Getting the photo…');

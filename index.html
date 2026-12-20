@@ -210,6 +210,23 @@
       </div>
     </div>
   </div>
+  <div class="bridge dlg" id="bridge" role="dialog" aria-label="Claude bridge" hidden>
+    <div class="br-box dlg-box">
+      <div class="dlg-head"><b>Claude bridge</b><button class="link" id="brClose">Close</button></div>
+      <div class="br-body">
+        <p class="br-intro">Keeps a copy of your catalog in a private GitHub repo that Claude can read. Claude writes its updates there as change files, and VINDEX applies them here, only to wines you haven’t edited since, with Undo.</p>
+        <label class="br-field"><span>Repo</span><input id="brRepo" placeholder="leungmoe/vindex-data" spellcheck="false" autocomplete="off"></label>
+        <label class="br-field"><span>Key</span><input id="brKey" type="password" placeholder="Paste the fine-grained token" spellcheck="false" autocomplete="off"></label>
+        <p class="br-hint">The key stays on this Mac, encrypted with your keychain. It only needs Contents: Read and write on this one repo.</p>
+        <p class="br-status" id="brStatus" role="status"></p>
+      </div>
+      <div class="dlg-foot">
+        <button class="primary" id="brSave">Save and connect</button>
+        <button class="secondary" id="brSync" hidden>Check now</button>
+        <button class="link" id="brOff" hidden>Disconnect</button>
+      </div>
+    </div>
+  </div>
   <div class="photos dlg" id="photos" role="dialog" aria-label="Find missing photos" hidden>
     <div class="ph-box dlg-box">
       <div class="dlg-head"><b>Find missing photos</b><span class="dlg-sub" id="phCount"></span><button class="link" id="phClose">Close</button></div>
@@ -263,6 +280,7 @@
     <button role="menuitem" data-m="gaps">Fill gaps <kbd>⌘G</kbd></button>
     <button role="menuitem" data-m="tidy">Tidy imported notes<span id="mTidyN"></span></button>
     <button role="menuitem" data-m="photos" class="mac-only">Find missing photos<span id="mPhN"></span></button>
+    <button role="menuitem" data-m="bridge">Claude bridge<span id="mBrN"></span></button>
     <button role="menuitem" data-m="batch">Tasting sheet…</button>
     <span class="menu-rule"></span>
     <button role="menuitem" data-m="pdf">Export PDF…</button>
