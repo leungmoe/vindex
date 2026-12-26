@@ -1859,7 +1859,7 @@
   async function phBackground() {
     if (!ST.photoSearch || PH.busy || document.hidden || !$('#photos').hidden) return;
     const seen = lsGet('vx-photo-seen', {}), week = 7 * 864e5, skip = phSkip();
-    const todo = S.wines.filter(w => w.kind !== 'reference' && !w.image && skip.indexOf(w.id) < 0 && !PH.res[w.id] && !(seen[w.id] > Date.now() - week)).slice(0, 8);
+    const todo = S.wines.filter(w => w.kind !== 'reference' && !w.image && skip.indexOf(w.id) < 0 && !(Math.abs(Date.now() - Date.parse(String(w.added).slice(0, 19) + 'Z')) < 15 * 60000) && !(lsGet('vx-bridge-photos', null) || []).some(x => x.id === w.id) && !PH.res[w.id] && !(seen[w.id] > Date.now() - week)).slice(0, 8);
     if (!todo.length) return;
     PH.busy = true;
     for (const w of todo) { try { await phSearch(w); } catch (e) { break; } if (!$('#photos').hidden) break; }
@@ -1904,23 +1904,40 @@
         checkRemote();
       }, 12000);
     });
-    if (sync.results.some(r => r.applied || r.added)) checkRemote().then(() => brPhotos(sync.results));
+    if (sync.results.some(r => r.applied || r.added)) brPhotos(sync.results);
   }
-  async function brPhotos(results) {   // label photos Claude put in the repo for new wines
-    for (const r of results) for (const ph of (r.photos || [])) {
-      const w = S.byId[ph.id]; if (!w) continue;
-      try {
-        const res = await fetch('/api/bridge/photo?path=' + encodeURIComponent(ph.photo)); if (!res.ok) continue;
-        if (await setPhoto(await res.blob(), w)) ST.bridgeCall('photo-used', { path: ph.photo }).catch(() => {});
-      } catch (e) {}
-    }
+  // Label photos Claude put in the repo for new wines. Written down first, so one that's interrupted is finished later.
+  let brBusy = false;
+  async function brPhotos(results) {
+    const left = lsGet('vx-bridge-photos', null) || [];
+    (results || []).forEach(r => (r.photos || []).forEach(ph => { if (!left.some(x => x.id === ph.id && x.photo === ph.photo)) left.push({ id: ph.id, photo: ph.photo, tries: 0 }); }));
+    lsSet('vx-bridge-photos', left);
+    if (brBusy || !left.length) return; brBusy = true;
+    try {
+      for (let i = 0; i < 20 && left.some(x => !S.byId[x.id]); i++) { await checkRemote(); if (left.some(x => !S.byId[x.id])) await new Promise(ok => setTimeout(ok, 500)); }
+      for (const ph of left.slice()) {
+        let done = false; ph.tries++;
+        try {
+          const w = S.byId[ph.id];
+          if (w && w.image) done = true;
+          else if (w) {
+            const res = await fetch('/api/bridge/photo?path=' + encodeURIComponent(ph.photo));
+            if (res.ok) done = await setPhoto(await res.blob(), w);
+            if (done) toast('Added ' + w.title + ' with photo.');
+          }
+        } catch (e) {}
+        if (done) await ST.bridgeCall('photo-used', { path: ph.photo }).catch(() => {});
+        const all = lsGet('vx-bridge-photos', null) || [], at = all.findIndex(x => x.id === ph.id && x.photo === ph.photo);
+        if (at >= 0) { if (done || ph.tries >= 8) all.splice(at, 1); else all[at] = ph; lsSet('vx-bridge-photos', all); }
+      }
+    } finally { brBusy = false; }
   }
   async function brSync(force) {
     if (!ST.bridge || dirty.size || S.save === 'saving') return;
     BR.last = Date.now();
     try {
       const st = await ST.bridgeCall('sync', { force: !!force });
-      brShow(st); brResults(st.sync);
+      brShow(st); brResults(st.sync); if (!brBusy) brPhotos();
     } catch (e) {}
   }
   async function openBridge() {
@@ -1967,8 +1984,9 @@
   async function pgh(method, p, body) {
     const c = PB.cfg || {};
     const base = lsGet('vx-gh-base', null) || 'https://api.github.com';   // vx-gh-base: tests only
-    const r = await fetch(base + '/repos/' + c.repo + p, { method, body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
-      headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' } });
+    const ctl = new AbortController(), stop = setTimeout(() => ctl.abort(), 45000);
+    const r = await fetch(base + '/repos/' + c.repo + p, { signal: ctl.signal, method, body: body ? JSON.stringify(body) : undefined, cache: 'no-store',
+      headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json' } }).finally(() => clearTimeout(stop));
     if (r.status === 404 && method === 'GET') return null;
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
@@ -2005,7 +2023,7 @@
       await pbSync(true); pbShow();
     } catch (e) { PB.cfg = old; pbShow(String(e.message || e)); }
   }
-  function pbApply(name, ch) {
+  function pbApply(name, ch, ids) {
     const res = { file: name, by: 'iPhone', note: String(ch.note || '').slice(0, 300), at: new Date().toISOString(), applied: [], added: [], skipped: [] };
     const undo = { prev: {}, set: {}, added: [] };
     if (!ch || ch.vindex !== 1) { res.error = 'Not a VINDEX change file (needs "vindex": 1).'; return { res, undo, adds: [] }; }
@@ -2024,55 +2042,126 @@
       markDirty(w); res.applied.push({ id, title: w.title, fields: changed });
     });
     const adds = [];
-    (Array.isArray(ch.add) ? ch.add.slice(0, 100) : []).forEach(a => {
+    (Array.isArray(ch.add) ? ch.add.slice(0, 100) : []).forEach((a, i) => {
       if (!a || !a.title) return res.skipped.push({ reason: 'new wine without a title' });
-      const w = { id: newId(), kind: 'wine', producer: '', title: '', vintages: '', color: '', style: '', country: '', region: '', grapes: '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString().slice(0, 19), updated: '' };
-      PB_SET.forEach(k => { if (a[k] != null) w[k] = k === 'rating' ? (parseFloat(a[k]) || 0) : String(a[k]).slice(0, 60000); });
-      S.wines.unshift(w); S.byId[w.id] = w; markDirty(w);
+      const have = ids && S.byId[ids[i]];
+      const w = have || { id: (ids && ids[i]) || newId(), kind: 'wine', producer: '', title: '', vintages: '', color: '', style: '', country: '', region: '', grapes: '', rating: 0, tasting: '', notes: '', notes_html: '', sources: '', image: '', crop: '', band: '', cover_seed: 0, added: new Date().toISOString().slice(0, 19), updated: '' };
+      if (!have) {
+        PB_SET.forEach(k => { if (a[k] != null) w[k] = k === 'rating' ? (parseFloat(a[k]) || 0) : String(a[k]).slice(0, 60000); });
+        S.wines.unshift(w); S.byId[w.id] = w; markDirty(w);
+      }
       undo.added.push(w.id); res.added.push({ id: w.id, title: w.title });
-      if (a.photo && /^[\w./-]+\.(jpe?g|png|webp)$/i.test(a.photo)) adds.push({ w, photo: a.photo });
+      if (a.photo && /^[\w./-]+\.(jpe?g|png|webp)$/i.test(a.photo)) adds.push({ id: w.id, title: w.title, photo: a.photo });
     });
     return { res, undo, adds };
   }
+  // Every file taken from the repo is a job, written down on this phone before anything else happens. If VINDEX is
+  // closed or the phone locks partway, the job is still there and carries on from its last step next time.
+  //   claim → apply → photos → report
+  const pbJobs = () => lsGet('vx-bridge-jobs', null) || {};
+  function pbPut(j) { const all = pbJobs(); all[j.name] = j; lsSet('vx-bridge-jobs', all); }
+  function pbDrop(name) { const all = pbJobs(); delete all[name]; lsSet('vx-bridge-jobs', all); }
+  const within = (p, ms) => Promise.race([p, new Promise((_, bad) => setTimeout(() => bad(new Error('That took too long.')), ms))]);
+  const pbPath = p => '/contents/' + p.split('/').map(encodeURIComponent).join('/');
+  async function pbClaim(j) {   // true once the file is ours
+    try { await pgh('DELETE', pbPath('changes/' + j.name), { message: 'VINDEX (iPhone) took ' + j.name, sha: j.sha }); }
+    catch (e) {
+      if (e.status !== 409 && e.status !== 404 && e.status !== 422) throw e;
+      if (await pgh('GET', pbPath('changes/' + j.name))) throw e;   // still there (the repo was just busy): try again later
+      // Gone: taken by the Mac, or by this phone just before it was interrupted. The commit says which.
+      const c = await pgh('GET', '/commits?per_page=1&path=' + encodeURIComponent('changes/' + j.name));
+      return !!(j.tried && Array.isArray(c) && c[0] && /^VINDEX \(iPhone\) took /.test(c[0].commit.message));
+    }
+    return true;
+  }
+  async function pbRun(j) {   // null: not ours
+    if (j.step === 'claim') {
+      const was = !!j.tried; j.tried = true; pbPut(j);
+      if (!await pbClaim(Object.assign({}, j, { tried: was }))) { pbDrop(j.name); return null; }
+      j.step = 'apply'; pbPut(j);
+    }
+    if (j.step === 'apply') {
+      const first = j.done;   // what an interrupted try already did
+      const r = j.ch ? pbApply(j.name, j.ch, j.ids) : { res: { file: j.name, by: 'iPhone', at: new Date().toISOString(), error: 'Not valid JSON.', applied: [], added: [], skipped: [] }, undo: null, adds: [] };
+      if (first) {
+        (first.res.applied || []).forEach(a => { r.res.skipped = r.res.skipped.filter(x => x.id !== a.id); if (!r.res.applied.some(x => x.id === a.id)) r.res.applied.push(a); });
+        if (r.undo && first.undo) { Object.assign(r.undo.prev, first.undo.prev); Object.assign(r.undo.set, first.undo.set); }
+      }
+      j.done = r; pbPut(j); render();
+      const t = r.adds[0]; if (t) toast('Adding ' + (r.adds.length > 1 ? r.adds.length + ' wines' : t.title) + ' with photo… Keep VINDEX open.', null, null, 15000);
+      await flush();   // the wines are on this phone for good before moving on
+      j.step = 'photos'; delete j.ch; pbPut(j);
+    }
+    const r = j.done;
+    if (j.step === 'photos') {
+      for (const a of r.adds) {
+        const tidy = async () => {   // the photo is in Dropbox now: take it out of the repo
+          try { const pf = await pgh('GET', pbPath(a.photo)); if (pf) await pgh('DELETE', pbPath(a.photo), { message: 'VINDEX (iPhone) used ' + a.photo, sha: pf.sha }); } catch (e) {}
+          a.gone = true; pbPut(j);
+        };
+        if (a.ok != null) { if (a.ok && !a.gone) await tidy(); continue; }
+        const why = m => { a.ok = false; r.res.skipped.push({ id: a.id, title: a.title, reason: m }); pbPut(j); };
+        if (!S.byId[a.id]) { why('wine was deleted before its photo arrived'); continue; }
+        if (!S.byId[a.id].image) {
+          const pf = await pgh('GET', pbPath(a.photo));
+          if (!pf || !pf.content) { why('photo ' + a.photo + ' is missing from the repo'); continue; }
+          const bin = atob(pf.content.replace(/\s/g, '')), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+          const type = /\.png$/i.test(a.photo) ? 'image/png' : /\.webp$/i.test(a.photo) ? 'image/webp' : 'image/jpeg';
+          if (!await within(setPhoto(new Blob([u8], { type }), S.byId[a.id]), 90000)) {
+            a.tries = (a.tries || 0) + 1; pbPut(j);
+            if (a.tries >= 5) { why('photo ' + a.photo + ' could not be used'); continue; }
+            throw new Error('A photo from Claude hasn’t gone through yet. VINDEX will try again.');
+          }
+          await flush();
+        }
+        a.ok = true; pbPut(j); await tidy();
+      }
+      j.step = 'report'; pbPut(j);
+    }
+    if (r.undo) lsSet('vx-bridge-undo-' + j.name, r.undo);
+    if (!j.told) { j.told = true; pbPut(j); pbTell(j); }
+    const body = { message: 'VINDEX (iPhone) applied ' + j.name, content: u8b64(JSON.stringify(r.res, null, 2) + '\n') };
+    for (let i = 0; ; i++) {
+      try { const cur = i ? await pgh('GET', pbPath('applied/' + j.name)) : null; await pgh('PUT', pbPath('applied/' + j.name), cur ? Object.assign({ sha: cur.sha }, body) : body); break; }
+      catch (e) { if (i >= 3 || (e.status !== 409 && e.status !== 422)) throw e; await new Promise(ok => setTimeout(ok, 800 * (i + 1))); }
+    }
+    pbDrop(j.name);
+    return true;
+  }
+  function pbTell(j) {
+    const r = j.done.res, adds = j.done.adds;
+    if (r.error) return toast('A Claude change file couldn’t be used: ' + r.error, null, null, 7000);
+    if (!r.added.length && !r.applied.length) return r.skipped.length && toast('Claude’s update changed nothing here: ' + r.skipped.length + ' skipped.', null, null, 6000);
+    const got = adds.filter(a => a.ok).length, parts = [];
+    if (r.added.length) parts.push('Added ' + (r.added.length === 1 ? r.added[0].title : r.added.length + ' wines') + (!adds.length ? '' : got === adds.length ? (got === 1 ? ' with photo' : ' with photos') : got ? ', ' + got + ' of ' + adds.length + ' photos' : ', but the photo didn’t come through'));
+    if (r.applied.length) parts.push((parts.length ? 'updated ' : 'Updated ') + r.applied.length + (r.applied.length === 1 ? ' wine' : ' wines'));
+    toast(parts.join(' and ') + '.', 'Undo', () => pbUndo(j.name), 12000);
+  }
+  let pbAgain = null;
   async function pbSync(force) {
-    if (!PB.cfg || PB.busy || dirty.size || !navigator.onLine) return;
-    if (!force && Date.now() - PB.last < 20000) return;
+    if (!PB.cfg || PB.busy || !navigator.onLine) return;
+    const open = Object.keys(pbJobs()).length;
+    if (dirty.size || S.save === 'saving') { if (open || force) { clearTimeout(pbAgain); pbAgain = setTimeout(() => pbSync(force), 3000); } return; }
+    if (!force && !open && Date.now() - PB.last < 20000) return;
     PB.busy = true; PB.last = Date.now();
-    const done = [];
+    let err = '';
+    const run = async j => { try { await pbRun(j); } catch (e) { err = String(e.message || e); } };
     try {
+      for (const j of Object.values(pbJobs()).sort((a, b) => a.name.localeCompare(b.name))) await run(j);   // unfinished ones first
       const list = await pgh('GET', '/contents/changes');
       const files = (Array.isArray(list) ? list : []).filter(f => f.type === 'file' && /^[\w.-]{1,120}\.json$/.test(f.name)).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 5);
       for (const f of files) {
-        const raw = await pgh('GET', '/contents/changes/' + encodeURIComponent(f.name)); if (!raw) continue;
-        try { await pgh('DELETE', '/contents/changes/' + encodeURIComponent(f.name), { message: 'VINDEX (iPhone) took ' + f.name, sha: raw.sha }); }
-        catch (e) { if (e.status === 409 || e.status === 404 || e.status === 422) continue; throw e; }   // the Mac took it first
+        if (pbJobs()[f.name]) continue;
+        const raw = await pgh('GET', pbPath('changes/' + f.name)); if (!raw) continue;
         let ch = null; try { ch = JSON.parse(b64u8(raw.content)); } catch (e) {}
-        const r = ch ? pbApply(f.name, ch) : { res: { file: f.name, by: 'iPhone', at: new Date().toISOString(), error: 'Not valid JSON.', applied: [], added: [], skipped: [] }, undo: null, adds: [] };
-        render();
-        for (const a of r.adds) {   // label photos Claude put in the repo
-          try {
-            const pf = await pgh('GET', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'));
-            if (!pf || !pf.content) throw new Error('photo missing');
-            const bin = atob(pf.content.replace(/\s/g, '')), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-            const type = /\.png$/i.test(a.photo) ? 'image/png' : /\.webp$/i.test(a.photo) ? 'image/webp' : 'image/jpeg';
-            if (await setPhoto(new Blob([u8], { type }), a.w)) await pgh('DELETE', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'), { message: 'VINDEX (iPhone) used ' + a.photo, sha: pf.sha }).catch(() => {});
-          } catch (e) { r.res.skipped.push({ id: a.w.id, title: a.w.title, reason: 'photo ' + a.photo + ' could not be used' }); }
-        }
-        const body = { message: 'VINDEX (iPhone) applied ' + f.name, content: u8b64(JSON.stringify(r.res, null, 2) + '\n') };
-        await pgh('PUT', '/contents/applied/' + encodeURIComponent(f.name), body).catch(async e => { if (e.status !== 422) throw e; const cur = await pgh('GET', '/contents/applied/' + encodeURIComponent(f.name)); await pgh('PUT', '/contents/applied/' + encodeURIComponent(f.name), Object.assign(body, { sha: cur && cur.sha })); });
-        if (r.undo) lsSet('vx-bridge-undo-' + f.name, r.undo);
-        done.push({ name: f.name, applied: r.res.applied.length, added: r.res.added.length, skipped: r.res.skipped.length, error: r.res.error || '' });
+        const ids = ch && Array.isArray(ch.add) ? ch.add.slice(0, 100).map(() => newId()) : [];
+        await run({ name: f.name, sha: raw.sha, ch, ids, step: 'claim' });
       }
-      PB.st = { checkedAt: new Date().toISOString(), error: '' };
-    } catch (e) { PB.st = { checkedAt: PB.st.checkedAt, error: String(e.message || e) }; }
+    } catch (e) { err = err || String(e.message || e); }
+    PB.st = { checkedAt: err ? PB.st.checkedAt : new Date().toISOString(), error: err };
     lsSet('vx-bridge-st', PB.st); PB.busy = false;
     if (!$('#bridge').hidden) pbShow(); else $('#mBrN').textContent = PB.st.error ? '!' : '';
-    done.forEach(r => {
-      if (r.error) return toast('A Claude change file couldn’t be used: ' + r.error, null, null, 7000);
-      const n = r.applied + r.added; if (!n) return r.skipped && toast('Claude’s update changed nothing here: ' + r.skipped + ' skipped.', null, null, 6000);
-      const parts = []; if (r.added) parts.push('added ' + r.added + (r.added === 1 ? ' wine' : ' wines')); if (r.applied) parts.push('updated ' + r.applied + (r.applied === 1 ? ' wine' : ' wines'));
-      toast('Claude ' + parts.join(' and ') + (r.skipped ? ' (' + r.skipped + ' skipped)' : '') + '.', 'Undo', () => pbUndo(r.name), 12000);
-    });
+    clearTimeout(pbAgain); if (Object.keys(pbJobs()).length) pbAgain = setTimeout(() => pbSync(true), 15000);
   }
   function pbUndo(name) {
     const u = lsGet('vx-bridge-undo-' + name, null); if (!u) return;
