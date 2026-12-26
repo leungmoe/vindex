@@ -795,7 +795,11 @@
       setSave('saving');
       let fr = { crop: '', band: '' };
       try { fr = window.frameLabel(bmp); } catch (e) {}
-      w.image = await ST.saveImage(w.id, enc(1600, 0.86), enc(640, 0.82)); w.crop = fr.crop; w.band = fr.band; markDirty(w); S.changed = true; if (S.open === w.id) renderCardSide(w); render();
+      const image = await ST.saveImage(w.id, enc(1600, 0.86), enc(640, 0.82));
+      // A sync can finish during the upload and swap in fresh copies of every wine: put the photo on the current one.
+      const cur = S.byId[w.id] || w;
+      [w, cur].forEach(x => { x.image = image; x.crop = fr.crop; x.band = fr.band; });
+      markDirty(cur); S.changed = true; if (S.open === cur.id) renderCardSide(cur); render();
       return true;
     } catch (e) { setSave('error'); toast('That photo could not be saved.'); return false; }
   }
@@ -2051,7 +2055,7 @@
             if (!pf || !pf.content) throw new Error('photo missing');
             const bin = atob(pf.content.replace(/\s/g, '')), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
             const type = /\.png$/i.test(a.photo) ? 'image/png' : /\.webp$/i.test(a.photo) ? 'image/webp' : 'image/jpeg';
-            if (await setPhoto(new Blob([u8], { type }), a.w)) pgh('DELETE', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'), { message: 'VINDEX (iPhone) used ' + a.photo, sha: pf.sha }).catch(() => {});
+            if (await setPhoto(new Blob([u8], { type }), a.w)) await pgh('DELETE', '/contents/' + a.photo.split('/').map(encodeURIComponent).join('/'), { message: 'VINDEX (iPhone) used ' + a.photo, sha: pf.sha }).catch(() => {});
           } catch (e) { r.res.skipped.push({ id: a.w.id, title: a.w.title, reason: 'photo ' + a.photo + ' could not be used' }); }
         }
         const body = { message: 'VINDEX (iPhone) applied ' + f.name, content: u8b64(JSON.stringify(r.res, null, 2) + '\n') };
